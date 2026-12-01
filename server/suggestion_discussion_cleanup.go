@@ -3,8 +3,8 @@ package text
 import (
 	"log/slog"
 
-	"github.com/pocketbase/pocketbase/core"
-	"github.com/pocketbase/pocketbase/tools/types"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/types"
 	ycrdt "github.com/skyterra/y-crdt"
 
 	"tinycld.org/core/realtime"

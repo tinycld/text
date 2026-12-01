@@ -4,7 +4,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	ycrdt "github.com/skyterra/y-crdt"
 
 	"tinycld.org/core/realtime"

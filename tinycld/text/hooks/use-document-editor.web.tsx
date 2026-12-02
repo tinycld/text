@@ -21,6 +21,7 @@ import { TextStyle } from '@tiptap/extension-text-style'
 import { BackgroundColor } from '@tiptap/extension-text-style/background-color'
 import { FontFamily } from '@tiptap/extension-text-style/font-family'
 import { FontSize } from '@tiptap/extension-text-style/font-size'
+import { NodeSelection, Plugin, PluginKey } from '@tiptap/pm/state'
 import { EditorContent, ReactNodeViewRenderer, useEditor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { useEffect, useMemo, useRef } from 'react'
@@ -80,6 +81,8 @@ import { createWebCommentBridge } from './web-comment-bridge'
 // <wp:anchor> + <wp:positionH><wp:align> and emits wrap=left|right;
 // the emitter rewrites the same attr back to ImagePositionFloatLeft/
 // FloatRight + ImageWrapSquare on save.
+const IMAGE_DOUBLE_CLICK_KEY = new PluginKey('tinycld:image-double-click')
+
 const WrappedImage = Image.extend({
     inline: true,
     group: 'inline',
@@ -132,6 +135,31 @@ const WrappedImage = Image.extend({
     },
     addNodeView() {
         return ReactNodeViewRenderer(ImageNodeView, { as: 'span' })
+    },
+    addProseMirrorPlugins() {
+        const imageName = this.name
+        return [
+            ...(this.parent?.() ?? []),
+            new Plugin({
+                key: IMAGE_DOUBLE_CLICK_KEY,
+                props: {
+                    // ProseMirror reads two clicks less than 500 ms apart as a
+                    // double click and lets the browser select the adjacent
+                    // word. That drops the image's node selection, and the
+                    // wrap toolbar and resize handles with it.
+                    handleDoubleClickOn: (view, _pos, node, nodePos) => {
+                        if (node.type.name !== imageName) return false
+                        const { selection, doc, tr } = view.state
+                        const isSelected =
+                            selection instanceof NodeSelection && selection.from === nodePos
+                        if (!isSelected) {
+                            view.dispatch(tr.setSelection(NodeSelection.create(doc, nodePos)))
+                        }
+                        return true
+                    },
+                },
+            }),
+        ]
     },
 })
 

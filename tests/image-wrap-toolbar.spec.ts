@@ -96,6 +96,32 @@ test.describe('Text — Image wrap toolbar', () => {
         await expect(wrapper).not.toHaveAttribute('data-wrap', /.*/)
     })
 
+    test('a double click on the image keeps the toolbar', async ({ page }) => {
+        await openFreshTextDocument(page, 'image-wrap-dblclick')
+        await editorRoot(page).click()
+        await page.keyboard.press('End')
+
+        const fileChooserPromise = page.waitForEvent('filechooser')
+        await page.getByRole('button', { name: 'Insert image', exact: true }).click()
+        const chooser = await fileChooserPromise
+        await chooser.setFiles({
+            name: 'image-wrap-dblclick.png',
+            mimeType: 'image/png',
+            buffer: makePngBuffer(),
+        })
+
+        const inserted = editorRoot(page).locator('img[src*="/api/files/drive_items/"]').first()
+        await expect(inserted).toBeVisible()
+        const wrapper = editorRoot(page).locator('[data-node-view-wrapper]').first()
+        await expect(wrapper).toBeVisible()
+
+        // A double click must not move the selection to the adjacent word.
+        await inserted.dblclick()
+        const toolbar = editorRoot(page).locator('[data-image-wrap-toolbar]').first()
+        await expect(toolbar).toBeVisible()
+        await expect.poll(() => page.evaluate(() => window.getSelection()?.toString())).toBe('')
+    })
+
     test('wrap mode persists through reload (Yjs round-trip)', async ({ page }) => {
         // Upload an image, set a wrap, then reload and re-bootstrap the
         // whole editor from the server Y.Doc — two full editor boots in

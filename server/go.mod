@@ -4,7 +4,7 @@ go 1.27.3
 
 require (
 	github.com/nathanstitt/omnidoc v1.1.2
-	github.com/pocketbase/pocketbase v0.40.4
+	ganigeorgiev.com/pocketbase/pocketbase v0.40.4
 	github.com/skyterra/y-crdt v0.0.0-20260224023949-c0cb10d3f33e
 	golang.org/x/image v0.46.0
 	tinycld.org/core v0.0.0

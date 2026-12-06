@@ -11,8 +11,8 @@ export interface ActivityTabProps {
 
 // ActivityTab is the review drawer's second tab. It renders a
 // reverse-chronological list of edit events (debounced 60s windows of
-// free typing) and resolved suggestions (accept/reject decisions),
-// both keyed off the document the drawer is open for. The component
+// free typing) for the document the drawer is open for. Resolved
+// suggestions are not listed (see use-activity-entries). The component
 // is informational only — there are no resolve buttons here. Anything
 // actionable lives on the Suggestions tab.
 //

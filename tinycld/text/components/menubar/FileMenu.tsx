@@ -27,12 +27,13 @@ import { SaveVersionDialog } from './SaveVersionDialog'
 
 // Lazy: ShareDialogConnected → ShareDialog → use-contact-suggestions →
 // use-packages → static-registry, which reads tinycldConfig at module init.
-// Importing it eagerly from this file creates a cycle: tinycld.config.ts
-// pulls @tinycld/text/provider, the provider eagerly imports screens/[id]
-// for share-route dispatch, [id] imports this menu, and the menu would then
-// re-enter tinycld.config.ts before its exports are bound. Deferring with
-// React.lazy breaks the chain — the import doesn't fire until the user
-// actually opens the Share dialog.
+// Importing it eagerly from this file created a cycle when the provider
+// (pulled by tinycld.config.ts) imported screens/[id] eagerly: [id]
+// imports this menu, and the menu would then re-enter tinycld.config.ts
+// before its exports are bound. The provider now loads screens/[id]
+// lazily too; deferring here with React.lazy keeps this file out of any
+// such chain — the import doesn't fire until the user actually opens
+// the Share dialog.
 const ShareDialogConnected = lazy(() => import('@tinycld/drive/components/ShareDialogConnected'))
 
 export function FileMenu(props: MenuBarProps) {

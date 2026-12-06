@@ -3,10 +3,11 @@ migrate(
     app => {
         const versions = app.findCollectionByNameOrId('drive_item_versions')
 
-        // yjs_state: full Yjs state encoded via Y.encodeStateAsUpdateV2
-        // at version-save time. Authoritative snapshot for restoring
-        // a version with full suggestion and authorship fidelity. The
-        // docx blob in `file` remains the human-readable form.
+        // yjs_state: full Yjs state (v1 update encoding, written by the
+        // server's ycrdt.EncodeStateAsUpdate in version_hooks.go) captured
+        // at version-save time when the room is live. No restore step
+        // reads it: a restore writes the docx in `file`, which stays the
+        // authoritative and human-readable form.
         versions.fields.add(
             new Field({
                 id: 'drv_ver_yjs_state',

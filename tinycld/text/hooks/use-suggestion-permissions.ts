@@ -16,10 +16,11 @@ export interface SuggestionPermissions {
 //   - canResolve: can accept/reject existing suggestions
 //
 // Source of truth: the drive_shares row that connects the current
-// user's user to this drive_item. The text server's
-// `resolveShareRole` (text/server/authorize.go) does the same lookup
-// to compute `hello.readOnly`, and gates writes server-side based on
-// the same predicate. We mirror that role check in the UI so the mode
+// user's user to this drive_item. On the server, makeAuthorize
+// (text/server/register.go) admits the reader, and core's
+// sharelink.ReadOnlyForConn (`!driveshare.CanWrite`) sets
+// `hello.readOnly`; the room's WritePredicate drops writes from a
+// read-only connection. We mirror that role check in the UI so the mode
 // menu only offers Editing / Suggesting to users who could actually
 // write — but the server, not this hook, is the final authority. Any
 // write attempt from a stale or spoofed UI is rejected by the realtime

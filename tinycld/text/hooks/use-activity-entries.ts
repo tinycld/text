@@ -8,10 +8,10 @@ import { useEditEvents } from './use-edit-events'
 // Phase 3b briefly merged resolved-suggestion entries into this stream
 // alongside edit events. That path is gone: resolved entries are auto-
 // deleted from the suggestions Y.Map by the suggestion bridge
-// (createWebSuggestionBridge — any map row with no doc anchor,
-// including ones whose marks were stripped by Accept / Reject, is
-// considered orphaned and dropped), so there's no resolved row to
-// read back. The broker-emitted editEvents are now the single source
+// (createWebSuggestionBridge drops a map row with no doc anchor whose
+// status is accepted or rejected; an open row with no anchor stays),
+// so there's no resolved row to read back. The broker-emitted
+// editEvents are now the single source
 // of truth for the activity feed.
 //
 // The tagged-union shape with a discriminated `kind` field is kept

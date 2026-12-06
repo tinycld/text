@@ -60,11 +60,10 @@ export interface ReviewDrawerProps {
 // open for this exact driveItemId — that way switching documents
 // auto-dismisses any drawer state left over from the previous doc.
 //
-// Sections:
-//   - Open anchored suggestions (kind icon + snippet + author),
-//     ordered by document position (sort handled upstream by
-//     computeDocumentSuggestions).
-//   - Orphaned (Y.Map entries whose marks are gone from the doc).
+// Content: the open anchored suggestions (kind icon + snippet + author),
+// ordered by document position (sort handled upstream by
+// computeDocumentSuggestions). There is no Orphaned section: Y.Map
+// entries without a doc anchor are never listed.
 //
 // Accept all / Reject all act on the open anchored list only. They
 // are hidden when canResolve is false (viewer / suggester with no
@@ -81,8 +80,8 @@ export function ReviewDrawer({
     anchored,
     // orphaned is part of the prop shape for backward compatibility
     // with existing call sites + tests; the drawer no longer renders
-    // it (the suggestion bridge auto-deletes orphans before they reach
-    // the drawer). Underscore-prefixed so biome's
+    // it (computeDocumentSuggestions always returns it empty).
+    // Underscore-prefixed so biome's
     // noUnusedFunctionParameters stays quiet.
     orphaned: _orphaned,
     canResolve,
@@ -286,9 +285,9 @@ export function ReviewDrawer({
                         ))}
                         {/* Orphaned suggestions were entries in the Y.Map */}
                         {/* with no doc anchor (Accept / Reject had nothing */}
-                        {/* to operate on). The suggestion bridge */}
-                        {/* (createWebSuggestionBridge) auto-deletes them on */}
-                        {/* observation so they never reach the drawer; this */}
+                        {/* to operate on). They are never listed: the */}
+                        {/* bridge deletes accepted / rejected ones, and */}
+                        {/* open ones stay in the map unlisted. This */}
                         {/* section has been removed. */}
                     </ScrollView>
                 </View>

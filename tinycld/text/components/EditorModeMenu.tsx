@@ -9,8 +9,8 @@
 //   - canEdit=false hides the Editing row
 //   - canSuggest=false hides the Suggesting row
 // Viewing is always available — anyone with read access can drop to it.
-// Phase 2a hard-codes canEdit = canSuggest = true at the screen call
-// site; Task 9 replaces those with the real permission gate.
+// The screen passes the real flags from useSuggestionPermissions
+// through DocumentToolbar.
 
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { Menu } from '@tinycld/core/ui/menu'

@@ -70,7 +70,8 @@ const roomKindText = "text-doc"
 //     persistence (Y.Doc -> docx -> drive_items.file).
 //   - OnConnect: builds the per-client MsgServerHello payload
 //     ({readOnly, importWarnings}) so the joining client can render
-//     parse warnings as a banner and (eventually) gate writes.
+//     parse warnings as a banner and render read-only. The server
+//     itself drops writes from read-only connections (WritePredicate).
 func Register(app *pocketbase.PocketBase) {
 	registerShared(app)
 	// text binds no listener and mounts no protocol server, so this single
@@ -106,11 +107,12 @@ func registerShared(app *pocketbase.PocketBase) {
 	runtime := NewRuntime()
 	runtime.SetBootstrap(makeDocxBootstrap(app, runtime))
 
-	// Cross-package version hooks: when drive snapshots or restores a
+	// Cross-package version hooks: when drive snapshots a
 	// drive_item_versions row for a document Text edits, call into the
-	// text runtime to capture / apply the live Y.Doc state (which carries
-	// the protected roots — clientAuthors, clientFirstSeen, editEvents —
-	// that the docx round-trip can't preserve). Registered before the
+	// text runtime to capture the live Y.Doc state (which carries the
+	// protected roots — clientAuthors, clientFirstSeen, editEvents —
+	// that the docx round-trip can't preserve). There is no restore step:
+	// see makeSnapshotVersionHook. Registered before the
 	// realtime block so a snapshot HTTP request that races with the very
 	// first room creation finds the hook in place.
 	registerVersionHooks(app, runtime)
@@ -259,8 +261,8 @@ func composeOnDocUpdateContent(fns ...realtime.OnDocUpdateContentFn) realtime.On
 
 // serverHelloPayload is the JSON body of the MsgServerHello frame
 // the broker sends to each freshly-joined client. The shape is
-// stable wire contract: the M5 client decodes it via the symmetric
-// TS type in @tinycld/text/lib/realtime.
+// stable wire contract: the client decodes it via serverHelloSchema /
+// typedServerHello in tinycld/text/hooks/useTextRoom.ts.
 //
 //   - ReadOnly toggles the editor between read-only and editable mode.
 //     True for viewer-role users or anyone whose share role can't be

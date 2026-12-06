@@ -2,29 +2,47 @@
 
 Plain-text and rich-text documents.
 
-Feature package for the [tinycld](https://tinycld.org/) ecosystem. Lives as a standalone git repo alongside the [`tinycld`](https://tinycld.org/) app shell and other sibling feature packages (`contacts`, `mail`, `calendar`, `drive`, `calc`, `google-takeout-import`). `@tinycld/core` is the shared runtime/UI library, nested inside the `tinycld` shell repo at `tinycld/core/` and imported as `@tinycld/core`.
+Feature package for the [tinycld](https://tinycld.org/) ecosystem. Lives as a standalone git repo alongside the [`tinycld`](https://tinycld.org/) app shell and other sibling feature packages (`contacts`, `mail`, `calendar`, `drive`, `calc`, `boards`, `books`, `google-takeout-import`). `@tinycld/core` is the shared runtime/UI library, nested inside the `tinycld` shell repo at `tinycld/core/` and imported as `@tinycld/core`.
 
 ## What it does
 
 Stores documents as `.docx` files in `@tinycld/drive` and edits them
-collaboratively. Documents open from the drive UI (text registers a docx
-preview + an "Open in Text" file action) or from the dedicated
+collaboratively. RTF files (`application/rtf`, `text/rtf`) open in the
+same editor: the server bridges RTF to docx on open and writes RTF back
+on save (`server/source_format.go`). Documents open from the drive UI
+(text registers a preview + an "Open in Text" file action for docx and
+RTF, `TEXT_EDITOR_MIME_TYPES` in `lib/mime.ts`) or from the dedicated
 `/a/text` index. The editor is a ProseMirror instance (hosted in core's
 pooled editor WebView on native, inline on web) backed by a Yjs document.
 
 Editing features:
 
 - Rich-text formatting (bold / italic / underline / strike, headings,
-  alignment, indent, code, lists)
+  alignment, indent, code, lists, blockquote), horizontal rules, and a
+  drop cap (**Format → Bullets & numbering → Drop cap** or the slash
+  menu; `lib/editor/drop-cap.ts`)
 - Responsive toolbar (`DocumentToolbar` on core's `ResponsiveToolbar`)
   — on both platforms, whatever doesn't fit the width folds into a
   **More** menu; the pickers and the table menu become submenus there
-- Collapsing document header — the title and the comments-drawer
-  button always stay; presence avatars, save status, word count, and
-  the reconnecting indicator drop one by one as width runs out
+- Collapsing document header — the title always stays, and so does the
+  comments-drawer button for a writer; presence avatars, save status,
+  word count, and the reconnecting indicator drop one by one as width
+  runs out
+- Import-warning banner (`ImportWarningBanner`) under the header — shows
+  the parser warnings (for example, stripped or coerced content) that
+  the server sends in `MsgServerHello.importWarnings` to the first
+  joiner after the docx is parsed
+- Read-only connections see no comments, suggestions, presence
+  avatars or comment / suggestion colors, and every menu-bar menu is
+  disabled; see the read-only design note in `screens/[id].tsx`. A
+  connection is read-only when its user cannot write the item
+  (`!driveshare.CanWrite` in core's `sharelink.ReadOnlyForConn`): a
+  `viewer` or `commentor` share, or a view-only link. So a `commentor`
+  also sees no comments in the editor
 - Font family and font size pickers; text color and highlight
 - Tables with cell shading and per-edge borders, plus a `TableMenu`
-  for structural ops
+  for structural ops; the context menu also has **Merge cells** /
+  **Split cell**
 - Inline images (paste / drag-drop / file picker), with resize and
   text-wrap modes (inline, left, right, break)
 - Threaded comments anchored to selections (`NewCommentModal`,
@@ -39,8 +57,10 @@ Editing features:
 - Markdown import and export — **Edit → Paste as Markdown** parses the
   clipboard as Markdown and inserts structured content; **File →
   Download (.md)** saves the document as Markdown alongside the
-  canonical `.docx` (`lib/markdown/`)
-- PDF export — **File → Download (.pdf)** renders the stored `.docx`
+  canonical `.docx` (`lib/markdown/`). Web only: both items need the
+  live Tiptap editor, which is null on native, so they are disabled
+  there
+- PDF export — **File → Download (.pdf)** renders the stored file
   to PDF on the server through drive's `exportItem` (`FileMenu`); like
   **Download (.docx)** the server flushes the live room first, so the
   file holds the edits on screen
@@ -53,14 +73,26 @@ Editing features:
   so the protected roots (authorship, edit events) are not recovered.
   On a dormant room the snapshot step is a no-op and no `yjs_state` is
   written.
+- Automatic versions — the room kind opts in to core's edit checkpoints
+  (`EditCheckpoints: true` in `server/register.go`), and drive saves
+  versions while people edit. **File → Automatically version while
+  editing** turns this on or off for one document (drive's
+  `useAutoVersions`; shown to users who can edit the document)
+- Version history — **File → Version history** opens drive's
+  `VersionHistoryScreen` under Text's route (`screens/history/[id]`);
+  the server renders each version to HTML and diffs two versions
+  (`Render` / `Diff` in `server/version_hooks.go`)
 - Find and replace (`FindReplaceBar`) — open via ⌘F on web or via
-  **Edit → Find…** on iOS / Android (the bar is wired on every platform;
-  the ⌘F shortcut binding is web-only)
+  **Edit → Find…** in the menu bar on every platform (the ⌘F shortcut
+  binding is web-only)
 - Undo / redo via Y.UndoManager
-- Print (browser print on web, iOS print sheet on iPad)
+- Print (**File → Print**; browser print on web, the system print
+  sheet through `expo-print` on iOS / Android)
 - Live presence — peer cursors and selections through Yjs awareness
-- File menu actions (rename, make a copy, share, move to trash,
-  details) via `useDocumentFileActions` and drive's
+- File menu actions (new document, new from template, open, make a
+  copy, export as template, share, save version, version history, the
+  automatic-versions toggle, downloads, rename, move to trash, details,
+  print) via `useDocumentFileActions` and drive's
   `ShareDialogConnected`; the document context menu has the editing
   actions (cut, copy, paste, link, comment, table operations)
 - Save status indicator and reconnecting indicator wired to the
@@ -68,8 +100,13 @@ Editing features:
 - Word count badge
 - Landing panel (`No-File panel`) — when the workspace has no
   last-opened doc, the rail surfaces **New document** / **Upload
-  files** / **Recent files**; otherwise the rail deep-links straight
-  back to the most recent doc
+  files** / **Recent files** / **All files**; otherwise the rail
+  deep-links straight back to the most recent doc. Upload accepts
+  `.docx`, `.rtf`, `.md` and `.txt`; a single upload opens straight in
+  the editor, several go to drive's Recent view. The editor opens only
+  docx and RTF (`isEditableMime` in `server/source_format.go`): the
+  bootstrap reads an uploaded `.md` or `.txt` file as docx, the seed
+  fails, and the editor opens an empty document
 - Keyboard shortcuts (full list in the in-app help topic
   `text:keyboard-shortcuts`)
 
@@ -98,12 +135,18 @@ Change tracking (Google-Docs-style):
       resolve), click-to-focus that scrolls the editor to the
       suggestion's range and highlights it (`click-to-focus.ts`).
       Orphaned suggestions (map entries whose marks left the doc) are
-      deleted by the suggestion bridge and never listed.
+      never listed. The suggestion bridge deletes an orphan only when it
+      is accepted or rejected; an open entry with no anchor stays in the
+      map (`hooks/use-document-suggestions.ts`).
     - **Activity** — reverse-chronological feed of edit events
-      (60-second debounced windows of free typing) and resolved
-      suggestion decisions, gated behind audience-presence (the log
-      only fills while at least one collaborator is in the room with
-      the writer)
+      (60-second debounced windows of free typing; the server reads
+      `TINYCLD_EDIT_EVENT_WINDOW_MS` at boot to override the window,
+      which e2e tests use), gated behind audience-presence (the log
+      only fills while at least one other writer is in the room with
+      the writer — read-only viewers do not count,
+      `Room.HasOtherWriter` in `server/authorship_stamper.go`).
+      Resolved suggestions are not listed: the suggestion bridge
+      deletes them from the suggestions map
     - **Authorship** — per-author bar chart of who wrote how much, plus
       a "Color text by author" toggle that paints every run in its
       author's color through a ProseMirror decoration plugin
@@ -114,13 +157,24 @@ Change tracking (Google-Docs-style):
   cleaned up by `suggestion_discussion_cleanup.go` when the suggestion
   resolves.
 - **docx round-trip** — `<w:ins>` / `<w:del>` runs and tracked
-  block/format changes are translated both directions by
-  `server/translate/suggestion_*.go`, so a suggestion authored in
+  block/format/cell changes are translated both directions by
+  `server/translate/` (`suggestion_marks.go`, `format_change_marks.go`,
+  `block_change_attrs.go`, `cell_change_attrs.go`, and
+  `suggestions_part.go` for the suggestion metadata part), so a
+  suggestion authored in
   tinycld survives a download → reupload through Word and vice versa.
 - **Server-stamped authorship** — the realtime broker rejects client
   frames that touch reserved Y.Doc roots (`clientAuthors`,
   `clientFirstSeen`, `editEvents`); only the server stamps authorship
   metadata, so a malicious client can't forge who wrote what.
+
+Other server-side behavior (`registerShared` in `server/register.go`):
+
+- **Blank document** — a new document is created as a `drive_items`
+  row with no file; core's `blankfile.Register` attaches the embedded
+  `server/blank.docx` on the server.
+- **Offboarding** — `offboard.RegisterReassignable` lets core reassign
+  `text_comments.author` when a user leaves.
 
 Text depends on `@tinycld/drive` — the `drive_item` row is the document's
 identity, drive's share rules govern who can open the room, and the
@@ -221,8 +275,8 @@ bytes back onto the drive_item's `file` field.
 │   SaveCoordinator  (debounce 3s, ceiling 15s, final ≤30s)            │
 │        │                                                             │
 │        ▼                                                             │
-│   flush: Y.Doc → ProseMirror JSON → omnidoc → .docx bytes →      │
-│          drive_items.file                                            │
+│   flush: Y.Doc → ProseMirror JSON → omnidoc → .docx bytes →          │
+│          (RTF item: → .rtf bytes) → drive_items.file                 │
 └──────────────────────────────────────────────────────────────────────┘
 ```
 
@@ -254,16 +308,20 @@ Text registers itself as a `realtime.RoomKind` named `"text-doc"` (see
    they can read the item (its creator, or the holder of any
    `drive_shares` row). Anonymous share-link visitors are admitted
    through `sharelink.AuthorizeAnonRoom`. The resolved role drives
-   the `readOnly` flag in `MsgServerHello` (viewer ⇒ read-only;
-   missing / unresolvable role ⇒ fail closed).
+   the `readOnly` flag in `MsgServerHello`: a connection is read-only
+   unless its user can write the item (`!driveshare.CanWrite`, so
+   `viewer` and `commentor` ⇒ read-only; missing / unresolvable role ⇒
+   fail closed).
 2. **Open** — the broker decides where the document comes from. A
    document whose room emptied within the last 30 minutes is still in
    memory (parked) and is reused as is. Otherwise, if a checkpoint is
    stored for the room and its fingerprint still matches the stored
    file, the Y.Doc is rebuilt from that state. Only when neither exists
    does `Runtime.Seed` run the bootstrap hook: load `drive_items.file`,
-   parse the docx via `translate.DocxToPMJSON`, seed the `Y.Doc` with
-   `translate.SeedFromPMJSON` — all before the broker sends
+   bridge an RTF item to docx, parse the docx via
+   `translate.DocxToPMJSONWithSuggestions`, seed the `Y.Doc` with
+   `translate.SeedFromPMJSON`, and seed the `suggestions` Y.Map from the
+   docx's suggestions part (`seedSuggestionsMap`) — all before the broker sends
    `SyncReply`. Empty / missing files seed nothing; the first edit and
    subsequent flush materialize a docx from scratch.
 3. **Updates** — every accepted `MsgDocUpdate` is `ycrdt.ApplyUpdate`'d
@@ -271,7 +329,10 @@ Text registers itself as a `realtime.RoomKind` named `"text-doc"` (see
    written per edit.
 4. **Save** — the `SaveCoordinator` watches doc updates and triggers a
    flush on a 3-second debounce or a 15-second ceiling. A failed flush
-   retries with exponential backoff (1s, 2s, 4s, 8s, 16s, 30s cap). When
+   retries with exponential backoff (1s, 2s, 4s, 8s, 16s, 30s cap).
+   After `DefaultMaxSaveAttempts` (8) consecutive failures the
+   coordinator reports to Sentry and stops retrying; the room stays
+   dirty, so the next edit tries again. When
    the last client leaves, a final flush starts at once if the doc has
    unsaved changes; it has 30 seconds to finish, and a failure is logged,
    not retried. While the server
@@ -318,10 +379,25 @@ a new epoch, so clients discard their local copy and resync.
 
 ### docx serialization
 
-Flush translates the Y.Doc to ProseMirror JSON
-(`translate.PMJSONFromYDoc`), then runs it through omnidoc
-(`translate.PMJSONToDocx`) to produce docx bytes, then writes those
-bytes onto `drive_items.file`. Each call builds its own omnidoc
+Flush (`server/flush.go`) does these steps:
+
+1. Translate the Y.Doc to ProseMirror JSON (`translate.PMJSONFromYDoc`)
+   and read the `suggestions` Y.Map.
+2. Run both through omnidoc
+   (`translate.PMJSONToDocxWithResolverAndSuggestions`) to produce docx
+   bytes. The image resolver embeds each image from drive, through a
+   per-room image cache. It also attaches a legacy root-level image
+   (one with no `attached_to`, uploaded by the document's owner) to the
+   document (`attachLegacyImage`). The suggestion entries go into the
+   docx's suggestions part.
+3. Convert the docx back to the source format: an RTF item is written
+   as RTF (`docxBytesToSource` in `server/source_format.go`).
+4. Set `thumb_region_hash` and `index_hash` from the same snapshot and
+   hand the page-1 preview model to `previewqueue.Stash`, so drive
+   skips thumbnail / search-index work when nothing changed.
+5. Write the bytes onto `drive_items.file`.
+
+Each call builds its own omnidoc
 `*docx.Document`, so concurrent flushes across rooms need no
 serialization; the flush wrapper still installs a deferred `recover`
 so a panic on malformed input becomes an error, and the
@@ -368,7 +444,8 @@ current user is excluded; guests can't enumerate the roster).
 | Review drawer (suggestions tab)    | ✅  | ✅                      |
 | Activity tab (edit timeline)       | ✅  | not yet [^web-only-tabs] |
 | Authorship coloring                | ✅  | not yet [^web-only-tabs] |
-| Print                              | browser print | iOS print sheet |
+| Print                              | browser print | system print sheet (`expo-print`) |
+| Markdown paste / download (.md)    | ✅  | not yet (menu items disabled) |
 
 The native editor runs inside core's pooled `editor-webview` host
 (`@tinycld/core/lib/editor/use-webview-editor`), which loads the same
@@ -397,11 +474,23 @@ text/
     pb-migrations/          text_comments + related schema
     help/                   in-app help topics (markdown + frontmatter)
     server/                 Go server module — seed, flush, checkpoint wiring
-        register.go         realtime + cascade-drop registration
+        register.go         realtime + cascade-drop registration, plus
+                            OAuth, automation, offboarding, blank-file,
+                            version-hook and render-API registration
         runtime.go          per-room ycrdt.Doc registry
-        bootstrap.go        docx → Y.Doc on first open
-        flush.go            Y.Doc → docx → drive_items.file
-        oauth_scopes.go     text:read / text:write scope registration
+        bootstrap.go        docx / RTF → Y.Doc on first open
+        flush.go            Y.Doc → docx (→ RTF) → drive_items.file
+        source_format.go    docx ↔ RTF bridge, isEditableMime
+        blank.docx          embedded blank document for blankfile
+        authorship_probe.go, authorship_cache.go, authorship_writer.go,
+        authorship_stamper.go   server-side authorship stamping of
+                                clientAuthors / clientFirstSeen
+        edit_event_buffer.go, edit_event_writer.go
+                                60s edit-event windows → editEvents
+        oauth_scopes.go     oauthPackage(): text:read / text:write scopes
+                            (registered from register.go)
+        automation.go       text:comment-added trigger + owner resolver
+        render_endpoint.go  GET /api/text/render/{id} (preview + print HTML)
         version_hooks.go    drive VersionHook: a manual version snapshot
                             captures the live Yjs state; render and diff
         suggestions_authz.go            per-frame validator: reject
@@ -415,15 +504,22 @@ text/
                             <w:ins>/<w:del>/tracked block changes
         render/             sanitize.go — text's HTML sanitizer allowlist
                             + RendererVersion for the preview endpoint
-        checkpoint_e2e_test.go  end-to-end park / evict / reopen / cleanup
+        *_test.go           Go tests sit beside the files they cover, e.g.
+                            checkpoint_e2e_test.go (end-to-end park /
+                            evict / reopen / cleanup)
     tinycld/text/           TypeScript source
         provider.tsx        registers TextPreview (registerPreview), the
                             editor screen (registerShareEditor) + drive actions
-        screens/            index + [id]
+        screens/            _layout (Stack), index, [id] (editor),
+                            history/[id] (drive's VersionHistoryScreen
+                            under Text's route)
         components/         toolbar, menubar, popovers, dialogs
-            menubar/        File/Edit/Format/Insert/Help menus
+            menubar/        MenuBar, File/Edit/Format/Insert/Help menus,
+                            SaveVersionDialog, paste-as-markdown
             suggestions/    ReviewDrawer (Suggestions/Activity/Authorship),
-                            SuggestionThread, SuggestionRow,
+                            ActivityTab, AuthorshipTab, SuggestionThread,
+                            SuggestionThreadSheet, SuggestionReplyComposer,
+                            SuggestionReplyList, SuggestionRow,
                             OpenReviewDrawerButton, AuthorshipPopover
             comments/       NewCommentModal, NewCommentButton,
                             OpenCommentsDrawerButton, TextCommentDrawer
@@ -438,9 +534,15 @@ text/
             suggestions/    build-extensions, command-layer, decorations,
                             block/format/table change utils, bulk-resolve,
                             click-to-focus, discussions, resolve,
-                            session-grouping, suggestions-map
+                            serialize-marks, session-grouping,
+                            suggestions-map
             authorship/     aggregate-contributors, walk-paragraph-authors
             markdown/       md-to-pm, pm-to-md
+            print/          handle-print (.web / .native) + print CSS
+            editor/         slash menu, drop cap, block indent, comment
+                            mark, docx inline nodes
+            anchored-overlay/  overlay controller + UI message bus
+            stores/         find/replace, image-selection, slash-menu stores
         webview-editor/     ProseMirror build hosted by core's editor-webview
                             on native (includes suggested-* extensions +
                             authorship decoration plugin in
@@ -448,8 +550,19 @@ text/
             source/relay-protocol.ts  message vocabulary for relaying Yjs
                                       updates + carets over the bridge (the
                                       page opens no socket of its own)
+            source/bridges/ comment, find-replace and format bridges
+            build.ts, build/  bundles source/ into build/editorHtml.ts
+        automation.ts       automation trigger catalog
+        seed.ts             dev seed data
         collections.ts, types.ts
-        tests/              vitest unit tests (including suggestions/)
+        tests/              vitest unit tests (authorship/, editor/,
+                            suggestions/) + manual/ipad-smoke.md
+    cli/                    Go source for the `tinycld text` command group
+                            (own go.mod, with Go tests)
+    tests/                  vitest unit tests + Playwright e2e specs
+    docs/                   print-parity.md, TODO.md
+    package.json, tsconfig.json, vitest.config.ts, playwright.config.ts
+    .github/workflows/ci.yml
 ```
 
 Go module: `tinycld.org/packages/text`. Imports `tinycld.org/core/realtime`
@@ -466,12 +579,14 @@ tinycld text comments <path> --add "Agreed" --reply-to <id>
 tinycld text comments <path> --add "..." --quote "the passage"
 tinycld text comments <path> --resolve <id>
 tinycld text comments <path> --reopen <id>
-tinycld text comments <path> --all      # include resolved threads
+tinycld text comments <path> --all      # include resolved + archived comments
 ```
 
-`comment` is accepted as an alias. The group requests the `text:read`
-and `text:write` OAuth scopes, which the Go server registers with
-core through `oauth.RegisterPackage` (`server/oauth_scopes.go`) —
+`comment` is accepted as an alias. The group itself requests no
+scopes: `tinycld login` asks for every scope the server advertises.
+The ones this group uses are `text:read` and `text:write`, which the
+Go server registers with core through `oauth.RegisterPackage` in `server/register.go` (the
+scope set is built by `oauthPackage()` in `server/oauth_scopes.go`) —
 they cover `text_comments` only; the documents themselves are
 governed by drive's scopes.
 
@@ -510,27 +625,31 @@ pnpm run dev
 
 ## Standalone checks
 
-Lint and typecheck both run from the app shell — biome and TypeScript live
-there, and the app shell's tsconfig pulls in `expo`'s base config, `uniwind`
-type augments, and the live `~/types/pbSchema` generated from PocketBase,
-none of which a standalone invocation in this package can see. Biome's
-config lives in `tinycld/biome.json` and applies to every linked package
-(there is no `biome.json` in this repo).
+`tinycld-pkg` runs biome from the app shell directory (where the canonical
+`tinycld/biome.json` lives) against this package's tree. It runs `tsc`
+from this package with this repo's `tsconfig.json`, which extends
+`../tinycld/core/tsconfig.package-base.json`. There is no `biome.json` in
+this repo. For an editor or a raw `biome check` inside this repo, biome
+finds the generated `root: true` `biome.json` at the workspace root
+(written by `tinycld/scripts/write-workspace-root.ts`, an inlined copy of
+the canonical config).
 
 ```sh
 cd text
-pnpm exec tinycld-pkg check       # biome + tsc + vitest, scoped to this package
+pnpm exec tinycld-pkg check       # biome + tsc + vitest + playwright --list
 pnpm exec tinycld-pkg test        # vitest only
 pnpm exec tinycld-pkg test:e2e    # playwright (this package only)
-cd server && go test ./...        # Go tests for this package's server/
+(cd server && go test ./...)      # Go tests for this package's server/
+(cd cli && go test ./...)         # Go tests for the cli/ module
 ```
 
 ## CI
 
 `.github/workflows/ci.yml` runs three jobs on every push to `main` and
-every PR: **Typecheck & Unit** (`pnpm exec tinycld-pkg check`), **E2E**
-(Playwright via `tinycld-pkg test:e2e`), and **Go tests** (`go test ./...`
-in `server/`). Each job checks this repo out into its member slot and
+every PR that targets `main`: **Typecheck & Unit** (`pnpm exec
+tinycld-pkg check`), **E2E** (Playwright via `tinycld-pkg test:e2e`), and
+**Go tests** (`go test ./...` in `server/`, and `gofmt -l`, `go vet ./...`
+and `go test ./...` in `cli/`). Each job checks this repo out into its member slot and
 assembles the workspace around it with `@tinycld/bootstrap --assemble-only`,
 resolving the `tinycld` and `drive` siblings to a branch matching the PR's
 branch name when one exists (falling back to their default branch), then
@@ -541,7 +660,7 @@ locally.
 
 - `manifest.ts` — single source of truth for capabilities
 - `package.json` — name, exports map, peer deps
-- `tsconfig.json` — typecheck config (lint config lives in the app shell's `biome.json`)
+- `tsconfig.json` — typecheck config, extends core's `tsconfig.package-base.json` (lint config lives in the app shell's `biome.json`)
 - `server/` — Go server module, including `server/automation.go` (trigger
   registration + the participant owner resolver)
 - `cli/` — Go source for this package's `tinycld text` command group

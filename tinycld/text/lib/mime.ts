@@ -1,7 +1,6 @@
-// DOCX_MIME_TYPE is the MIME type the opener actions filter on. Text
-// documents in the system are drive_items with this exact mime; the
-// preview action and drive item action both use this constant for the
-// `isApplicable` check.
+// DOCX_MIME_TYPE is the canonical MIME type of a text document (a new
+// document is created with it). The opener actions' `isApplicable`
+// check uses isTextEditableMime below, which also accepts RTF.
 export const DOCX_MIME_TYPE =
     'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 

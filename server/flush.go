@@ -28,13 +28,17 @@ import (
 // invokes for each text room. The flow is:
 //
 //  1. Snapshot the Y.Doc as ProseMirror JSON via translate.PMJSONFromYDoc.
-//  2. Convert to .docx bytes via translate.PMJSONToDocx.
-//  3. Reload the drive_items record and overwrite its `file` field.
+//  2. Convert to .docx bytes via
+//     translate.PMJSONToDocxWithResolverAndSuggestions (image resolver +
+//     the suggestions Y.Map entries).
+//  3. Convert back to the source format (an RTF item is written as RTF).
+//  4. Set the thumbnail / search-index hashes, stash the preview model
+//     in previewqueue, and overwrite the drive_items `file` field.
 //
 // The returned closure is safe to call concurrently for different
 // rooms; the SaveCoordinator never re-enters the same room concurrently.
 //
-// PMJSONToDocx builds an omnidoc *docx.Document per call — no
+// The docx emitter builds an omnidoc *docx.Document per call — no
 // process-global state, so concurrent flushes across rooms need no
 // serialization. The named-return + deferred recover here converts any
 // panic into an error so the SaveCoordinator's retry/backoff path can

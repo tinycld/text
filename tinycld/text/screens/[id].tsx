@@ -292,8 +292,9 @@ function DocumentScreen({ itemName, itemFile, room, driveItemId }: DocumentScree
     //      host — see editor-content-styles.ts for the CSS.
     //
     // Server-side, this is mirrored by gating buffer.Note (the
-    // editEvents Y.Array producer) on at-least-one-writer in the
-    // room — see text/server/authorship_stamper.go.
+    // editEvents Y.Array producer) on at least one other writer
+    // besides the sender in the room (Room.HasOtherWriter) — see
+    // text/server/authorship_stamper.go.
     //
     // Discussed in https://github.com/tinycld/text/pull/8 review.
     const showCollaborativeAffordances = !isReadOnly

@@ -26,8 +26,10 @@ const MaxDocxBytes = 25 * 1024 * 1024
 
 // makeDocxBootstrap returns the runtime bootstrap closure. On first
 // open of a text room, it loads the drive_items docx referenced by
-// roomID, parses it via translate.DocxToPMJSON, and seeds the result
-// into the freshly-minted server-side Y.Doc.
+// roomID (an RTF item is bridged to docx first), parses it via
+// translate.DocxToPMJSONWithSuggestions, and seeds the result into the
+// freshly-minted server-side Y.Doc, plus the recovered suggestion
+// entries into its `suggestions` Y.Map.
 //
 // The hook is invoked synchronously inside Runtime.NewDoc, before the
 // broker delivers any SyncReply. So peers always see populated state

@@ -1,7 +1,7 @@
 const manifest = {
     name: 'Text',
     slug: 'text',
-    version: '0.5.2',
+    version: '0.5.3',
     description: 'Plain-text and rich-text documents.',
     routes: { directory: 'screens' },
     nav: {

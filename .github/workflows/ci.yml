@@ -205,4 +205,16 @@ jobs:
       - name: Go tests
         working-directory: ws/${{ env.PACKAGE }}/server
         run: go test -count=1 ./...
+      # cli/ is a Go module of its own (tinycld.org/packages/text/cli). The
+      # install above writes cli/go.work, which resolves tinycld.org/cli
+      # against the assembled app shell. go mod download fills go.work.sum,
+      # which workspace-mode builds need. cli/ has no replace to ../server, so
+      # the full module graph resolves through that go.work.
+      - name: Go CLI
+        working-directory: ws/${{ env.PACKAGE }}/cli
+        run: |
+          go mod download
+          test -z "$(gofmt -l .)"
+          go vet ./...
+          go test -count=1 ./...
 

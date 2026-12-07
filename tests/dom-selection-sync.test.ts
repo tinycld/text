@@ -14,6 +14,7 @@ import { DomSelectionSync } from '~/tinycld/text/lib/editor/dom-selection-sync'
 const editors: Editor[] = []
 
 afterEach(() => {
+    window.removeEventListener('selectionchange', stopSelectionChange, true)
     for (const editor of editors.splice(0)) editor.destroy()
     document.body.innerHTML = ''
 })
@@ -30,16 +31,15 @@ function makeEditor(withSync: boolean): Editor {
     return editor
 }
 
-// happy-dom delivers selectionchange at once, so the test holds ProseMirror's
-// selectionchange listener off (its DOM observer, not public API) to stand in
-// for the browser delivering the event late.
-interface DomObserver {
-    disconnectSelection: () => void
-    connectSelection: () => void
+// happy-dom delivers selectionchange at once, so the test stops the event in
+// the capture phase on window, before ProseMirror's listener on the document,
+// to stand in for the browser delivering the event late.
+function holdSelectionChange() {
+    window.addEventListener('selectionchange', stopSelectionChange, true)
 }
 
-function domObserver(editor: Editor): DomObserver {
-    return (editor.view as unknown as { domObserver: DomObserver }).domObserver
+function stopSelectionChange(event: Event) {
+    event.stopImmediatePropagation()
 }
 
 // Puts the DOM caret at the end of the paragraph's text without telling
@@ -47,7 +47,7 @@ function domObserver(editor: Editor): DomObserver {
 function placeDomCaretAtParagraphEnd(editor: Editor) {
     const text = editor.view.dom.querySelector('p')?.firstChild
     if (!text) throw new Error('no paragraph text')
-    domObserver(editor).disconnectSelection()
+    holdSelectionChange()
     const selection = document.getSelection()
     selection?.removeAllRanges()
     const range = document.createRange()

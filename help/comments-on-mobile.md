@@ -14,7 +14,7 @@ The full comment system is available on iOS and Android — threads, replies, re
 3. The compose modal slides up. Type the comment body. Type **@** to insert a mention — the suggestion list filters as you keep typing.
 4. Tap **Post**.
 
-The selected text is now marked with the standard comment underline, and a new thread appears in the comment drawer.
+The selected text now shows the standard comment underline, and a new thread appears in the comment drawer. Adding a comment does not change the document's text, so a commentor, who cannot edit, can add comments the same way.
 
 ## To open and reply to threads
 

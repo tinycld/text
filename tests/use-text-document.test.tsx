@@ -55,14 +55,14 @@ describe('typedServerHello', () => {
 
     it('passes through readOnly=true so the editor surfaces the viewer affordance', () => {
         const room = makeRoom({
-            serverHello: { readOnly: true, importWarnings: [] },
+            serverHello: { readOnly: true, canComment: false, importWarnings: [] },
         })
         expect(typedServerHello(room).readOnly).toBe(true)
     })
 
     it('passes through readOnly=false explicitly (editor / owner role)', () => {
         const room = makeRoom({
-            serverHello: { readOnly: false, importWarnings: [] },
+            serverHello: { readOnly: false, canComment: true, importWarnings: [] },
         })
         expect(typedServerHello(room).readOnly).toBe(false)
     })
@@ -71,6 +71,7 @@ describe('typedServerHello', () => {
         const room = makeRoom({
             serverHello: {
                 readOnly: false,
+                canComment: true,
                 importWarnings: [
                     { code: 'unsupported-feature' },
                     { code: 'image-inlined', detail: '120kb' },

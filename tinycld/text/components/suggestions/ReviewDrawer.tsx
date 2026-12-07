@@ -1,3 +1,4 @@
+import { selectedA11y } from '@tinycld/core/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import type { Editor } from '@tiptap/react'
 import { useEffect, useState } from 'react'
@@ -315,7 +316,7 @@ function TabButton({ label, isActive, activeColor, inactiveColor, onPress }: Tab
             onPress={onPress}
             accessibilityRole="tab"
             accessibilityLabel={label}
-            accessibilityState={{ selected: isActive }}
+            {...selectedA11y(isActive)}
             style={{
                 paddingVertical: 6,
                 paddingHorizontal: 8,

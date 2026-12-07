@@ -15,11 +15,10 @@ export interface TextCommentDrawerProps {
 }
 
 // Drawer mounted at the document screen level. Groups threads by
-// comment_id (each anchored mark range owns one or more threads),
-// labels groups with the first comment's body truncated for context,
-// and falls back to quoted_text when an anchor is orphaned. Jumping
-// asks the bridge to focus the marked range; orphaned groups skip
-// the jump.
+// comment_id (each anchored range owns one or more threads), labels
+// groups with the first comment's body truncated for context, and falls
+// back to quoted_text when an anchor is orphaned. Jumping asks the bridge
+// to focus the comment's range; orphaned groups skip the jump.
 export function TextCommentDrawer({
     driveItemId,
     documentComments,

@@ -1,3 +1,4 @@
+import { pressedA11y } from '@tinycld/core/lib/a11y-state'
 import type { EditorCommands } from '@tinycld/core/lib/editor/types'
 import { Sheet } from '@tinycld/core/ui/sheet'
 import { Platform, Pressable, Text, View } from 'react-native'
@@ -149,7 +150,7 @@ function WrapChip({ label, isActive, onPress }: ChipProps) {
         <Pressable
             accessibilityRole="button"
             accessibilityLabel={`Set wrap to ${label}`}
-            accessibilityState={{ selected: isActive }}
+            {...pressedA11y(!!isActive)}
             onPress={onPress}
             className={`flex-1 min-w-[80px] items-center px-3 py-2.5 rounded-md border ${
                 isActive ? 'border-accent bg-accent' : 'border-border bg-background'

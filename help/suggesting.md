@@ -88,7 +88,7 @@ Threads live until the suggestion is resolved — accepting or rejecting the sug
 
 Either action is final from the doc's perspective — there's no "undo accept" button. But because everything is collaborative, **⌘Z** in the editor itself undoes your last accept or reject the same way it undoes a regular edit, as long as you do it before the next save.
 
-Only owners and editors can accept or reject. Viewers and commentors see the drawer in read-only form: they can read suggestions and replies, but the Accept / Reject buttons don't appear.
+Only owners and editors can accept or reject. Viewers and commentors do not see suggestions: the review drawer, its button, and the suggestion colors do not appear for them, and suggested text shows as plain text. Commentors can still read and add comments (see [Sharing a document](help://text:sharing)).
 
 ## Round-trip with Word and other editors
 

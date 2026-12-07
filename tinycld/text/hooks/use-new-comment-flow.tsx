@@ -2,6 +2,7 @@ import { useCommentsDrawerStore } from '@tinycld/core/lib/stores/comments-drawer
 import { newRecordId } from 'pbtsdb/core'
 import { useState } from 'react'
 import { NewCommentModal } from '../components/comments/NewCommentModal'
+import type { CommentSelection } from '../lib/editor/comment-anchors'
 import { useCommentMutations } from './use-comment-mutations'
 import type { DocumentCommentBridge } from './use-document-editor'
 import { useMentionSuggestions } from './use-mention-suggestions'
@@ -14,8 +15,10 @@ export interface UseNewCommentFlowArgs {
     // via getSelection() when start() runs, in case the toolbarState
     // snapshot is stale relative to the latest selection.
     selectionEmpty: boolean
-    // When false (read-only document), nothing surfaces a way to start.
-    editable: boolean
+    // False when the user may not comment (a viewer): nothing surfaces a
+    // way to start. A commentor may, though the document is read-only to
+    // them: the comment and its anchor are written to text_comments only.
+    canComment: boolean
 }
 
 export interface NewCommentFlow {
@@ -25,21 +28,22 @@ export interface NewCommentFlow {
     modal: React.ReactElement
 }
 
-// Owns the "new comment" composer modal and the mark-then-row flow.
-// Used at the screen level so the toolbar button and the right-click
-// context menu can both call start() — only one modal exists at a
-// time and the mutation rollback path is shared.
+// Owns the "new comment" composer modal. Used at the screen level so the
+// toolbar button and the right-click context menu can both call start()
+// — only one modal exists at a time.
 export function useNewCommentFlow({
     driveItemId,
     commentBridge,
     selectionEmpty,
-    editable,
+    canComment,
 }: UseNewCommentFlowArgs): NewCommentFlow {
-    const [pendingRange, setPendingRange] = useState<{ from: number; to: number } | null>(null)
+    // The selection and its anchor are captured before the composer opens:
+    // the composer takes focus, which collapses the editor's selection.
+    const [pending, setPending] = useState<CommentSelection | null>(null)
     const { add } = useCommentMutations()
     const openDrawer = useCommentsDrawerStore(s => s.open)
 
-    const canStart = editable && !selectionEmpty && commentBridge != null
+    const canStart = canComment && !selectionEmpty && commentBridge != null
 
     // getSelection is async because the native variant round-trips
     // through the WebView's message bus. The web variant resolves the
@@ -47,50 +51,39 @@ export function useNewCommentFlow({
     // is cheap and keeps the call sites uniform across platforms.
     const start = () => {
         if (!canStart || !commentBridge) return
-        void commentBridge.getSelection().then(range => {
-            if (!range) return
-            setPendingRange(range)
+        void commentBridge.getSelection().then(selection => {
+            if (!selection) return
+            setPending(selection)
         })
     }
 
     const onCancel = () => {
-        setPendingRange(null)
+        setPending(null)
     }
 
     const onSubmit = (body: string) => {
-        if (!commentBridge || !pendingRange) return
-        const commentId = newRecordId()
-        // Apply the mark first — passing the captured pendingRange so
-        // the selection survives the modal's focus theft (the user's
-        // visible selection on the page is gone by now). The PB row
-        // lands second; on failure we strip the mark so we don't leave
-        // a phantom underline with no thread behind it.
-        commentBridge.addComment(commentId, pendingRange)
+        if (!pending) return
         add.mutate(
             {
                 driveItemId,
-                commentId,
-                quotedText: '',
+                commentId: newRecordId(),
+                quotedText: pending.text,
+                anchor: pending.anchor,
                 body,
             },
             {
                 onSuccess: () => {
                     openDrawer({ packageSlug: 'text', driveItemId })
-                    setPendingRange(null)
+                    setPending(null)
                 },
-                onError: () => {
-                    // PB rule rejection / network blip — roll back the
-                    // mark so the doc doesn't accumulate orphaned
-                    // marks for failed inserts. The composer stays
-                    // open with the error surfaced by `add.error` so
-                    // the user can retry without re-selecting.
-                    commentBridge.removeComment(commentId)
-                },
+                // On failure the composer stays open with the error
+                // surfaced by `add.error`, so the user can retry without
+                // re-selecting. Nothing was written to the document.
             }
         )
     }
 
-    const isOpen = pendingRange != null
+    const isOpen = pending != null
 
     const modal = (
         <NewCommentModal

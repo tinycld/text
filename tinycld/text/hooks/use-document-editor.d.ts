@@ -2,8 +2,10 @@ import type { EditorResult } from '@tinycld/core/lib/editor/types'
 import type { Editor as TiptapEditor } from '@tiptap/react'
 import type { Awareness } from 'y-protocols/awareness'
 import type * as Y from 'yjs'
+import type { CommentAnchor, CommentSelection } from '../lib/editor/comment-anchors'
 import type { FindReplaceController } from '../lib/find-replace-controller'
 import type { EditorModeStore } from '../stores/editor-mode-store'
+import type { CommentPresenceSnapshot } from './comment-presence-store'
 
 export interface UseDocumentEditorOptions {
     yDoc: Y.Doc
@@ -42,12 +44,15 @@ export interface UseDocumentEditorOptions {
 // the WebView's message-bus 'comment' namespace. The web variant
 // binds directly to the in-page Tiptap editor.
 //
+// Comments are anchored outside the document (lib/editor/comment-anchors.ts):
+// the host hands the editor the anchors stored on the text_comments rows
+// with `setAnchors`, and the editor draws them. Nothing here writes to the
+// document, so a read-only connection (a commentor) uses the same surface.
+//
 // `focusComment` and `getSelection` return Promises because native's
 // implementation is a request/response round-trip; the web variant
 // resolves synchronously but returns a Promise to keep the interface
-// uniform across platforms. `addComment` and `removeComment` are
-// fire-and-forget — the mark application is a single WebView message
-// with no host-side response needed.
+// uniform across platforms.
 //
 // Unmount caveat (native only): a Promise returned by `focusComment`
 // or `getSelection` that's still in flight when the editor unmounts
@@ -65,23 +70,21 @@ export interface UseDocumentEditorOptions {
 // WebView's message listener installs doesn't silently drop the
 // request.
 export interface DocumentCommentBridge {
-    // Apply the comment mark. When `range` is provided the selection is
-    // restored to it before the mark is set — required when the call
-    // site is a button/modal that has moved focus off the editor,
-    // collapsing ProseMirror's selection. Without `range`, falls back
-    // to whatever selection the editor currently holds. Native sends
-    // `comment.add-with-range` (one round trip, race-free) instead of
-    // a setSelection + add pair so the user can't move the cursor
-    // between the two.
-    addComment: (commentId: string, range?: { from: number; to: number }) => void
-    removeComment: (commentId: string) => void
-    // Scroll the marked range into view and select it. Resolves with
-    // false when the mark isn't present in the doc (e.g. the anchor is
-    // orphaned) so the caller can fall back to a drawer-only focus.
+    // Replace the anchors the editor draws.
+    setAnchors: (anchors: readonly CommentAnchor[]) => void
+    // Scroll the comment's range into view and select it. Resolves with
+    // false when the range isn't in the doc (the anchor is orphaned) so
+    // the caller can fall back to a drawer-only focus.
     focusComment: (commentId: string) => Promise<boolean>
-    getSelection: () => Promise<{ from: number; to: number } | null>
+    // The current selection with its anchor, or null when nothing is
+    // selected.
+    getSelection: () => Promise<CommentSelection | null>
     onTap: (handler: (commentId: string) => void) => () => void
-    onRemoved: (handler: (commentIds: string[]) => void) => () => void
+    // Which comments the editor has anchors for, which of them are in the
+    // document now, and which have been since it opened; null until the
+    // editor first reports. A useSyncExternalStore source.
+    subscribePresence: (listener: () => void) => () => void
+    getPresence: () => CommentPresenceSnapshot | null
 }
 
 // The web variant exposes the raw Tiptap editor so web-only consumers

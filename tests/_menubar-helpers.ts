@@ -138,8 +138,9 @@ export async function openTextDocument(page: Page, label: string): Promise<strin
 // document again by name (in Drive's listing, for one).
 export async function openNamedTextDocument(page: Page, name: string): Promise<string> {
     const itemId = await uploadDocxAsDriveItem(name)
-    await login(page)
-    await page.goto(`/a/text/${itemId}`)
+    // The sign-in starts at the document and lands back on it, so the page
+    // loads once, in login, with no second navigation to tear it down.
+    await login(page, { startAt: `/a/text/${itemId}` })
     await waitForEditor(page)
     // Scope the heading match to the editor: a bare getByText also matches the
     // frozen no-file-panel sibling's "<name>.docx" recent-files label (the app

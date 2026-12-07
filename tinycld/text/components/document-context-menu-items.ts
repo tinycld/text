@@ -38,10 +38,11 @@ interface BuildArgs {
     toolbarState: EditorToolbarState
     editable: boolean
     onRequestInsertLink: () => void
-    // Optional: surfaces the "Add comment" row. Omit when the comment
-    // system isn't mounted (e.g. native v1). When provided, the row is
-    // rendered but only enabled when canAddComment is true (the screen
-    // computes this from editable + non-empty selection + bridge).
+    // Optional: surfaces the "Add comment" row. The screen omits it for a
+    // user who may not comment (a viewer), so they see no row at all. When
+    // provided, the row is enabled only when canAddComment is true (the
+    // screen computes this from canComment + a non-empty selection + the
+    // comment bridge being ready).
     onRequestAddComment?: () => void
     canAddComment?: boolean
 }

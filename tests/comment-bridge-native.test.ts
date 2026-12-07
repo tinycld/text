@@ -42,56 +42,24 @@ function idGenerator() {
     }
 }
 
-// --- addComment / removeComment ---------------------------------------
+// --- setAnchors -------------------------------------------------------
 
 describe('createNativeCommentBridge — outgoing messages', () => {
-    it('posts comment.add when addComment is called without a range', () => {
+    it('posts comment.set-anchors with the anchors to draw', () => {
+        // Comments are anchored on their rows, not in the document; the
+        // WebView only draws what the host hands it.
         const poster = makePoster()
         const bridge = createNativeCommentBridge({
             state: createNativeCommentBridgeState(),
             postMessage: poster.get,
         })
-        bridge.addComment('c1')
+        const anchors = [{ commentId: 'c1', start: 'AAE=', end: 'AAI=' }]
+        bridge.setAnchors(anchors)
         expect(poster.fn).toHaveBeenCalledTimes(1)
         expect(poster.fn.mock.calls[0][0]).toEqual({
             namespace: 'comment',
-            type: 'add',
-            payload: { commentId: 'c1' },
-        })
-    })
-
-    it('posts comment.add-with-range when addComment receives a range', () => {
-        // The new-comment flow captures the selection BEFORE opening
-        // the modal; by the time the user submits, the editor's
-        // selection is gone (modal stole focus). add-with-range is
-        // atomic — the WebView handles set-selection-then-add in one
-        // message so the user can't move the cursor between two
-        // posts.
-        const poster = makePoster()
-        const bridge = createNativeCommentBridge({
-            state: createNativeCommentBridgeState(),
-            postMessage: poster.get,
-        })
-        bridge.addComment('c1', { from: 3, to: 10 })
-        expect(poster.fn).toHaveBeenCalledTimes(1)
-        expect(poster.fn.mock.calls[0][0]).toEqual({
-            namespace: 'comment',
-            type: 'add-with-range',
-            payload: { commentId: 'c1', range: { from: 3, to: 10 } },
-        })
-    })
-
-    it('posts comment.remove when removeComment is called', () => {
-        const poster = makePoster()
-        const bridge = createNativeCommentBridge({
-            state: createNativeCommentBridgeState(),
-            postMessage: poster.get,
-        })
-        bridge.removeComment('c1')
-        expect(poster.fn).toHaveBeenCalledWith({
-            namespace: 'comment',
-            type: 'remove',
-            payload: { commentId: 'c1' },
+            type: 'set-anchors',
+            payload: { anchors },
         })
     })
 })
@@ -222,7 +190,7 @@ describe('createNativeCommentBridge — focusComment', () => {
 // --- getSelection round-trip -----------------------------------------
 
 describe('createNativeCommentBridge — getSelection', () => {
-    it('posts selection-request and resolves with the returned range', async () => {
+    it('posts selection-request and resolves with the returned selection', async () => {
         const poster = makePoster()
         const state = createNativeCommentBridgeState()
         const bridge = createNativeCommentBridge({
@@ -237,17 +205,24 @@ describe('createNativeCommentBridge — getSelection', () => {
             requestId: 'req-1',
             payload: null,
         })
+        const selection = {
+            from: 4,
+            to: 12,
+            anchor: { start: 'AAE=', end: 'AAI=' },
+            text: 'world',
+        }
         dispatchCommentMessage(state, {
             namespace: 'comment',
             type: 'selection-response',
             requestId: 'req-1',
-            payload: { range: { from: 4, to: 12 } },
+            payload: { selection },
         })
-        expect(await pending).toEqual({ from: 4, to: 12 })
+        expect(await pending).toEqual(selection)
         expect(state.selectionPending.size).toBe(0)
     })
 
-    it('resolves null when the WebView returns range=null (empty selection)', async () => {
+    it('resolves null when the selection has no anchor', async () => {
+        // A selection without its anchor cannot anchor a comment.
         const poster = makePoster()
         const state = createNativeCommentBridgeState()
         const bridge = createNativeCommentBridge({
@@ -260,15 +235,33 @@ describe('createNativeCommentBridge — getSelection', () => {
             namespace: 'comment',
             type: 'selection-response',
             requestId: 'req-1',
-            payload: { range: null },
+            payload: { selection: { from: 4, to: 12, text: 'world' } },
+        })
+        expect(await pending).toBeNull()
+    })
+
+    it('resolves null when the WebView returns selection=null (empty selection)', async () => {
+        const poster = makePoster()
+        const state = createNativeCommentBridgeState()
+        const bridge = createNativeCommentBridge({
+            state,
+            postMessage: poster.get,
+            generateRequestId: idGenerator(),
+        })
+        const pending = bridge.getSelection()
+        dispatchCommentMessage(state, {
+            namespace: 'comment',
+            type: 'selection-response',
+            requestId: 'req-1',
+            payload: { selection: null },
         })
         expect(await pending).toBeNull()
         expect(state.selectionPending.size).toBe(0)
     })
 
-    it('resolves null when the WebView returns a malformed range', async () => {
+    it('resolves null when the WebView returns a malformed selection', async () => {
         // Defensive: a missing from/to or wrong types must not crash
-        // the new-comment flow's `if (!range) return` guard.
+        // the new-comment flow's `if (!selection) return` guard.
         const poster = makePoster()
         const state = createNativeCommentBridgeState()
         const bridge = createNativeCommentBridge({
@@ -281,7 +274,7 @@ describe('createNativeCommentBridge — getSelection', () => {
             namespace: 'comment',
             type: 'selection-response',
             requestId: 'req-1',
-            payload: { range: { from: 'oops' } },
+            payload: { selection: { from: 'oops' } },
         } as unknown as EditorMessage)
         expect(await pending).toBeNull()
     })
@@ -299,7 +292,7 @@ describe('createNativeCommentBridge — getSelection', () => {
     })
 })
 
-// --- onTap / onRemoved fan-out ---------------------------------------
+// --- onTap / presence ------------------------------------------------
 
 describe('createNativeCommentBridge — incoming events', () => {
     it('fires every registered tap handler when WebView posts comment.tap', () => {
@@ -339,38 +332,70 @@ describe('createNativeCommentBridge — incoming events', () => {
         expect(handler).not.toHaveBeenCalled()
     })
 
-    it('fires removed handlers with the full commentIds array', () => {
+    it('stores the presence the WebView reports and notifies subscribers', () => {
         const state = createNativeCommentBridgeState()
         const bridge = createNativeCommentBridge({
             state,
             postMessage: () => undefined,
         })
-        const handler = vi.fn()
-        bridge.onRemoved(handler)
+        const listener = vi.fn()
+        bridge.subscribePresence(listener)
+        expect(bridge.getPresence()).toBeNull()
         dispatchCommentMessage(state, {
             namespace: 'comment',
-            type: 'removed',
-            payload: { commentIds: ['c1', 'c2'] },
+            type: 'presence',
+            payload: { anchored: ['c1', 'c2'], present: ['c1'] },
         })
-        expect(handler).toHaveBeenCalledWith(['c1', 'c2'])
+        expect(listener).toHaveBeenCalledTimes(1)
+        expect(bridge.getPresence()).toEqual({
+            anchored: new Set(['c1', 'c2']),
+            present: new Set(['c1']),
+            seen: new Set(['c1']),
+        })
     })
 
-    it('skips removed dispatch when the commentIds list is empty', () => {
-        // Empty arrays would still cause every consumer to re-run an
-        // O(n) merge for no change — short-circuit.
+    it('remembers an id that was present after it goes missing', () => {
+        // An unanchored comment is orphaned only once its legacy mark was
+        // seen and then deleted; `seen` carries that history.
         const state = createNativeCommentBridgeState()
         const bridge = createNativeCommentBridge({
             state,
             postMessage: () => undefined,
         })
-        const handler = vi.fn()
-        bridge.onRemoved(handler)
         dispatchCommentMessage(state, {
             namespace: 'comment',
-            type: 'removed',
-            payload: { commentIds: [] },
+            type: 'presence',
+            payload: { anchored: [], present: ['old'] },
         })
-        expect(handler).not.toHaveBeenCalled()
+        dispatchCommentMessage(state, {
+            namespace: 'comment',
+            type: 'presence',
+            payload: { anchored: [], present: [] },
+        })
+        expect(bridge.getPresence()?.present.has('old')).toBe(false)
+        expect(bridge.getPresence()?.seen.has('old')).toBe(true)
+    })
+
+    it('does not notify when the reported presence is unchanged', () => {
+        // useSyncExternalStore re-renders on every notification; an
+        // unchanged report must keep the same snapshot.
+        const state = createNativeCommentBridgeState()
+        const bridge = createNativeCommentBridge({
+            state,
+            postMessage: () => undefined,
+        })
+        const message: EditorMessage = {
+            namespace: 'comment',
+            type: 'presence',
+            payload: { anchored: ['c1'], present: ['c1'] },
+        }
+        dispatchCommentMessage(state, message)
+        const snapshot = bridge.getPresence()
+        const listener = vi.fn()
+        bridge.subscribePresence(listener)
+        dispatchCommentMessage(state, message)
+        expect(listener).not.toHaveBeenCalled()
+        expect(bridge.getPresence()).toBe(snapshot)
     })
 
     it('returns an unsubscribe function from onTap', () => {
@@ -397,22 +422,21 @@ describe('createNativeCommentBridge — incoming events', () => {
         expect(state.tapHandlers.size).toBe(0)
     })
 
-    it('returns an unsubscribe function from onRemoved', () => {
+    it('returns an unsubscribe function from subscribePresence', () => {
         const state = createNativeCommentBridgeState()
         const bridge = createNativeCommentBridge({
             state,
             postMessage: () => undefined,
         })
-        const handler = vi.fn()
-        const unsubscribe = bridge.onRemoved(handler)
+        const listener = vi.fn()
+        const unsubscribe = bridge.subscribePresence(listener)
         unsubscribe()
         dispatchCommentMessage(state, {
             namespace: 'comment',
-            type: 'removed',
-            payload: { commentIds: ['c1'] },
+            type: 'presence',
+            payload: { anchored: ['c1'], present: [] },
         })
-        expect(handler).not.toHaveBeenCalled()
-        expect(state.removedHandlers.size).toBe(0)
+        expect(listener).not.toHaveBeenCalled()
     })
 })
 
@@ -436,7 +460,7 @@ describe('dispatchCommentMessage — ignored types', () => {
             dispatchCommentMessage(state, {
                 namespace: 'comment',
                 type: 'selection-response',
-                payload: { range: null },
+                payload: { selection: null },
             })
         ).not.toThrow()
     })
@@ -529,9 +553,16 @@ describe('createNativeCommentBridge — pending-request timeouts', () => {
             namespace: 'comment',
             type: 'selection-response',
             requestId: 'req-1',
-            payload: { range: { from: 3, to: 7 } },
+            payload: {
+                selection: { from: 3, to: 7, anchor: { start: 'AAE=', end: 'AAI=' }, text: 'abcd' },
+            },
         })
-        expect(await pending).toEqual({ from: 3, to: 7 })
+        expect(await pending).toEqual({
+            from: 3,
+            to: 7,
+            anchor: { start: 'AAE=', end: 'AAI=' },
+            text: 'abcd',
+        })
         vi.advanceTimersByTime(10_000)
         expect(state.selectionPending.size).toBe(0)
     })

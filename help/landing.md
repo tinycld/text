@@ -16,7 +16,7 @@ If you've never opened a document in this workspace, the Text icon brings you to
 You'll see the panel on a fresh workspace, after the device's storage has been cleared, after you sign out, or when you sign in on a new browser. It offers four ways to start:
 
 - **New document** — creates a blank document and drops you straight into the editor.
-- **Upload files** — picks one or more `.docx`, `.rtf`, `.md`, or `.txt` files from your device. A single file opens directly; multiple files land in [Drive's recent view](help://drive:getting-started) so you can choose which to open first. Text edits only `.docx` and `.rtf` files. An uploaded `.md` or `.txt` file opens as an empty document, not with its text. To bring Markdown into a document, use **Edit → Paste as Markdown** instead (web only).
+- **Upload files** — picks one or more `.docx` or `.rtf` files from your device. A single file opens directly; multiple files land in [Drive's recent view](help://drive:getting-started) so you can choose which to open first. Text edits only `.docx` and `.rtf` files. It does not upload a `.md` or `.txt` file and tells you which files it did not upload. To bring Markdown into a document, use **Edit → Paste as Markdown** instead (web only).
 - **Recent files** — sends you to Drive's **Recent** view, where every package's recently-touched files are listed together.
 - **All files** — sends you to Drive, where you can browse every file.
 

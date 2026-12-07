@@ -1,8 +1,22 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
+import {
+    login,
+    navigateToPackage,
+    signInAsCollaborator,
+    TEST_COLLABORATOR_EMAIL,
+    TEST_COLLABORATOR_NAME,
+} from '@tinycld/core/e2e-helpers'
 import { strFromU8, unzipSync } from 'fflate'
 
-import { editorRoot, openFreshTextDocument, openMenubarMenu } from './_menubar-helpers'
+import {
+    editorRoot,
+    openFreshTextDocument,
+    openMenubarMenu,
+    openNamedTextDocument,
+    uploadDocxAsDriveItem,
+    waitForEditor,
+} from './_menubar-helpers'
 
 // Each spec opens its own fresh document — destructive items
 // (Rename, Move to trash, Make a copy) would poison siblings if they
@@ -26,6 +40,62 @@ test.describe('Text — Menubar', () => {
             await openMenubarMenu(page, 'File')
             await page.getByRole('menuitem', { name: 'Open' }).click()
             await expect(page.getByTestId('pkg-active-drive')).toBeVisible()
+        })
+
+        test('Details opens drive with the document in the details panel', async ({ page }) => {
+            const name = `menubar-details-${Date.now()}.docx`
+            await openNamedTextDocument(page, name)
+            await openMenubarMenu(page, 'File')
+            await page.getByRole('menuitem', { name: 'Details' }).click()
+
+            await expect(page.getByTestId('pkg-active-drive')).toBeVisible()
+            const panel = page.getByTestId('drive-detail-panel')
+            await expect(panel).toBeVisible()
+            await expect(panel.getByText(name).first()).toBeVisible()
+        })
+
+        // A document shared on its own sits in a place its reader cannot open
+        // (here the owner's root), so Details opens over Shared with me.
+        test('Details on a document shared with me opens over Shared with me', async ({ page }) => {
+            const name = `menubar-details-shared-${Date.now()}.docx`
+            await uploadDocxAsDriveItem(name)
+            await login(page)
+            await navigateToPackage(page, 'drive')
+            await page.getByPlaceholder('Search in Files').fill(name)
+            await page.getByText(name, { exact: true }).first().click({ button: 'right' })
+            await page.getByRole('menuitem', { name: 'Share' }).click()
+            const dialog = page.getByTestId('share-dialog')
+            await dialog
+                .getByPlaceholder('Add people by name or email')
+                .fill(TEST_COLLABORATOR_EMAIL)
+            await dialog.getByText(TEST_COLLABORATOR_NAME, { exact: true }).click()
+            await expect(dialog.getByText(TEST_COLLABORATOR_EMAIL, { exact: true })).toBeVisible()
+            await page.getByRole('button', { name: 'Done', exact: true }).click()
+            await expect(dialog).toHaveCount(0)
+
+            const { page: reader, close } = await signInAsCollaborator(page)
+            try {
+                await navigateToPackage(reader, 'drive')
+                await reader
+                    .getByTestId('package-sidebar-mounted')
+                    .getByText('Shared with me', { exact: true })
+                    .click()
+                // Shared with me holds every seeded share, so the document can
+                // sort below the rendered rows; the search narrows it to one.
+                await reader.getByPlaceholder('Search in Files').fill(name)
+                await reader.getByText(name, { exact: true }).first().dblclick()
+                await waitForEditor(reader)
+                await openMenubarMenu(reader, 'File')
+                await reader.getByRole('menuitem', { name: 'Details' }).click()
+
+                await expect(
+                    reader.getByRole('heading', { name: 'Shared with me', exact: true })
+                ).toBeVisible()
+                const panel = reader.getByTestId('drive-detail-panel')
+                await expect(panel.getByText(name).first()).toBeVisible()
+            } finally {
+                await close()
+            }
         })
 
         test('Rename updates the document header', async ({ page }) => {

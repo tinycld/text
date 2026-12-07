@@ -4,6 +4,7 @@ import {
     TEST_USER_PASSWORD,
     TEST_USER_USERNAME,
 } from '../../tinycld/tests/e2e/helpers'
+import { trackRealtimeClients } from '../../tinycld/tests/e2e/realtime-release'
 import {
     editorRoot,
     openMenubarMenu,
@@ -28,6 +29,8 @@ test.describe('Text — version history for a viewer', () => {
 
         const ownerCtx = await browser.newContext()
         const viewerCtx = await browser.newContext()
+        trackRealtimeClients(ownerCtx)
+        trackRealtimeClients(viewerCtx)
         try {
             const owner = await ownerCtx.newPage()
             await loginAs(owner, TEST_USER_USERNAME, TEST_USER_PASSWORD)

@@ -19,3 +19,19 @@ export const TEXT_EDITOR_MIME_TYPES = [DOCX_MIME_TYPE, RTF_MIME_TYPE, RTF_MIME_T
 export function isTextEditableMime(mimeType: string): boolean {
     return (TEXT_EDITOR_MIME_TYPES as string[]).includes(mimeType)
 }
+
+// sourceFileFormat names the format of a document's stored file. The save
+// keeps an RTF item RTF (server/source_format.go), so its download is RTF.
+export function sourceFileFormat(mimeType: string): { extension: string; mimeType: string } {
+    if (mimeType === RTF_MIME_TYPE || mimeType === RTF_MIME_TYPE_ALT) {
+        return { extension: 'rtf', mimeType }
+    }
+    return { extension: 'docx', mimeType: DOCX_MIME_TYPE }
+}
+
+// withExtension gives a download name the stored file's extension, unless
+// the document name already ends with it.
+export function withExtension(name: string, extension: string): string {
+    const suffix = `.${extension}`
+    return name.toLowerCase().endsWith(suffix) ? name : `${name}${suffix}`
+}

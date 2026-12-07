@@ -8,6 +8,9 @@ import { z } from 'zod'
 
 export const serverHelloSchema = z.object({
     readOnly: z.boolean(),
+    // The user may read and add comments: owner, editor and commentor.
+    // A commentor is still readOnly; comments do not write to the document.
+    canComment: z.boolean(),
     importWarnings: z.array(
         z.object({
             code: z.string(),
@@ -23,7 +26,7 @@ export const serverSlotSchema = z.object({
 export type TextServerHello = z.infer<typeof serverHelloSchema>
 export type TextServerSlot = z.infer<typeof serverSlotSchema>
 
-const defaultHello: TextServerHello = { readOnly: false, importWarnings: [] }
+const defaultHello: TextServerHello = { readOnly: false, canComment: false, importWarnings: [] }
 const defaultSlot: TextServerSlot = { saveStatus: 'ok' }
 
 // useTextRoom is the text-specific wrapper around core's useRealtimeRoom.
@@ -48,6 +51,7 @@ const defaultSlot: TextServerSlot = { saveStatus: 'ok' }
 // use-document-editor.native.tsx for the architecture). This native-
 // side room is kept open purely for:
 //   - hello.readOnly: the share-role gate that disables the editor
+//   - hello.canComment: the share-role gate for the comments surfaces
 //   - hello.importWarnings: surfaced via ImportWarningBanner
 //   - slot.saveStatus: surfaced via the save-status indicator
 // The native room's Y.Doc is NOT bound to the WebView editor; the

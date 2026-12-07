@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { login, TEST_USER_PASSWORD, TEST_USER_USERNAME } from '../../tinycld/tests/e2e/helpers'
+import { trackRealtimeClients } from '../../tinycld/tests/e2e/realtime-release'
 import {
     editorRoot,
     FEATURE_DOC_HEADING,
@@ -109,6 +110,8 @@ test.describe('Text — Document editor', () => {
 
         const ctxA = await browser.newContext()
         const ctxB = await browser.newContext()
+        trackRealtimeClients(ctxA)
+        trackRealtimeClients(ctxB)
         try {
             const pageA = await ctxA.newPage()
             const pageB = await ctxB.newPage()
@@ -141,6 +144,8 @@ test.describe('Text — Document editor', () => {
 
         const ctxA = await browser.newContext()
         const ctxB = await browser.newContext()
+        trackRealtimeClients(ctxA)
+        trackRealtimeClients(ctxB)
         try {
             const pageA = await ctxA.newPage()
             const pageB = await ctxB.newPage()

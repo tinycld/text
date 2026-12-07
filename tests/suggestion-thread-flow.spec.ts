@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { TEST_USER_PASSWORD, TEST_USER_USERNAME } from '../../tinycld/tests/e2e/helpers'
+import { trackRealtimeClients } from '../../tinycld/tests/e2e/realtime-release'
 import {
     editorRoot,
     openFreshTextDocument,
@@ -137,6 +138,7 @@ test.describe('Text — Suggestion thread flow', () => {
         await shareDriveItemWith(itemId, bob)
 
         const ctx = await browser.newContext()
+        trackRealtimeClients(ctx)
         try {
             const alicePage = await ctx.newPage()
             await loginAs(alicePage, TEST_USER_USERNAME, TEST_USER_PASSWORD)

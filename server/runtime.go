@@ -541,6 +541,11 @@ type textDocHandle struct {
 	// embedded for this room, so a save reads each image from storage once
 	// per room instead of once per save. See imageCache.
 	images imageCache
+
+	// legacyCommentsDone is set once the document holds no legacy comment
+	// mark, so later connections skip the walk (comment_anchors.go).
+	// ApplyUpdate clears it: a client update can bring a mark back in.
+	legacyCommentsDone bool
 }
 
 // LastActivity returns the timestamp of the most recent ApplyUpdate /
@@ -568,6 +573,9 @@ func (h *textDocHandle) ApplyUpdate(payload []byte) error {
 		return fmt.Errorf("text: ApplyUpdate on closed room %s", h.id)
 	}
 	h.lastActivity = now()
+	// A client update can carry a legacy comment mark (an editor from before
+	// stored anchors), so the next connection checks for marks again.
+	h.legacyCommentsDone = false
 	var applyErr error
 	func() {
 		defer func() {

@@ -20,8 +20,8 @@ import (
 // This is the integration smoke for the stamper as wired into the broker
 // — distinct from authorship_writer_test.go (which tests the writer in
 // isolation), authorship_probe_test.go (which tests clientID extraction),
-// and authorship_cache_test.go (identity comes from conn.AuthID(); the
-// old hosting DB resolver is gone). All those
+// and authorship_cache_test.go (identity comes from conn.AuthID(), with
+// no DB lookup). All those
 // units are stitched together here by routing real MsgDocUpdate frames
 // through Broker.route() with the same RoomKindOptions text.Register
 // would build, so a refactor that breaks any link in the chain

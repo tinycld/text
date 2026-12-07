@@ -1,41 +1,18 @@
-import { Mark, type Range } from '@tiptap/core'
+import { Mark } from '@tiptap/core'
 
-// Tiptap mark anchoring a comment thread to a range of text. The
-// `commentId` attribute matches the `comment_id` column of the
-// text_comments PB collection. The mark itself replicates through Yjs
-// XmlFragment, which is the source of truth for the anchor position —
-// concurrent edits migrate the range automatically.
+// The mark comments were anchored with before anchors moved onto the
+// text_comments rows (comment-anchors.ts). Nothing adds it any more, but it
+// stays in the schema: documents saved before carry it, and y-prosemirror
+// drops a mark the schema does not know. The server removes these marks
+// when a room opens and stores each anchor on its row
+// (server/comment_anchors.go); until then the editor reads them as anchors.
 //
-// Two-way attribute round-tripping (parseHTML + renderHTML) is required:
-// y-prosemirror serializes marks to HTML when fragments cross the
-// y-prosemirror boundary, and ProseMirror reads them back through the
-// same parser. Omitting either side drops the commentId on the first
-// remote update.
+// renderHTML gives the marked text the same `tinycld-comment` span and
+// `data-comment-id` attribute a decoration gets, so it looks and responds
+// to a tap the same way. parseHTML must round-trip the commentId, or a peer
+// that re-parses the mark loses it.
 
-export interface CommentRange {
-    commentId: string
-    from: number
-    to: number
-}
-
-export interface CommentMarkStorage {
-    findComment: (commentId: string) => Range | null
-    getAllComments: () => CommentRange[]
-}
-
-declare module '@tiptap/core' {
-    interface Commands<ReturnType> {
-        tinycldComment: {
-            addComment: (commentId: string) => ReturnType
-            removeComment: (commentId: string) => ReturnType
-        }
-    }
-    interface Storage {
-        tinycldComment: CommentMarkStorage
-    }
-}
-
-export const CommentMark = Mark.create<unknown, CommentMarkStorage>({
+export const CommentMark = Mark.create({
     name: 'tinycldComment',
     inclusive: false,
     excludes: '',
@@ -58,71 +35,29 @@ export const CommentMark = Mark.create<unknown, CommentMarkStorage>({
     renderHTML({ HTMLAttributes }) {
         return ['span', { ...HTMLAttributes, class: 'tinycld-comment' }, 0]
     },
-    addCommands() {
-        return {
-            addComment:
-                (commentId: string) =>
-                ({ commands }) =>
-                    commands.setMark(this.name, { commentId }),
-            removeComment:
-                (commentId: string) =>
-                ({ tr, state, dispatch }) => {
-                    const ranges = collectCommentRanges(state.doc, commentId)
-                    if (ranges.length === 0) return false
-                    if (dispatch) {
-                        const markType = state.schema.marks[this.name]
-                        for (const r of ranges) {
-                            tr.removeMark(r.from, r.to, markType)
-                        }
-                    }
-                    return true
-                },
-        }
-    },
-    addStorage() {
-        return {
-            findComment: () => null,
-            getAllComments: () => [],
-        }
-    },
-    onCreate() {
-        this.storage.findComment = (commentId: string) => {
-            const ranges = collectCommentRanges(this.editor.state.doc, commentId)
-            return ranges[0] ?? null
-        }
-        this.storage.getAllComments = () => collectAllCommentRanges(this.editor.state.doc)
-    },
 })
 
-function collectCommentRanges(doc: ProseDoc, commentId: string): Range[] {
-    const out: Range[] = []
+// findLegacyCommentRange returns the first range a legacy mark gives the
+// comment, or null.
+export function findLegacyCommentRange(
+    doc: ProseDoc,
+    commentId: string
+): { from: number; to: number } | null {
+    let found: { from: number; to: number } | null = null
     doc.descendants((node, pos) => {
+        if (found) return false
         for (const mark of node.marks) {
             if (mark.type.name !== 'tinycldComment') continue
             if (mark.attrs.commentId !== commentId) continue
-            out.push({ from: pos, to: pos + node.nodeSize })
+            found = { from: pos, to: pos + node.nodeSize }
+            return false
         }
         return true
     })
-    return out
+    return found
 }
 
-function collectAllCommentRanges(doc: ProseDoc): CommentRange[] {
-    const out: CommentRange[] = []
-    doc.descendants((node, pos) => {
-        for (const mark of node.marks) {
-            if (mark.type.name !== 'tinycldComment') continue
-            const commentId = mark.attrs.commentId as string | null
-            if (!commentId) continue
-            out.push({ commentId, from: pos, to: pos + node.nodeSize })
-        }
-        return true
-    })
-    return out
-}
-
-// Snapshots the set of commentIds present on marks in the doc. Plain
-// Set so callers can diff before/after a transaction with new Set ops.
+// Snapshots the set of commentIds present on legacy marks in the doc.
 export function snapshotCommentIds(doc: ProseDoc): Set<string> {
     const ids = new Set<string>()
     doc.descendants(node => {

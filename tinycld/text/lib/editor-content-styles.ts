@@ -334,11 +334,12 @@ export const EDITOR_CONTENT_STYLES = `
     background-color: var(--editor-find-match-active, rgba(255, 152, 0, 0.7));
     border-radius: 2px;
 }
-/* Comment marks. A subtle yellow underline keeps the anchored range
+/* Commented text. A subtle yellow underline keeps the anchored range
    visible without overwhelming the surrounding text. Hover paints a
-   matching highlight so it's clear a click will target the mark. The
-   span is inserted by the tinycldComment Mark with class
-   .tinycld-comment. */
+   matching highlight so it's clear a click will target the comment. The
+   .tinycld-comment span comes from the comment-anchor decoration
+   (lib/editor/comment-anchors.ts) or, in a document not yet converted,
+   from the legacy tinycldComment mark. */
 .ProseMirror .tinycld-comment {
     border-bottom: 2px solid var(--editor-comment-underline, rgba(250, 204, 21, 0.85));
     cursor: pointer;
@@ -346,17 +347,17 @@ export const EDITOR_CONTENT_STYLES = `
 .ProseMirror .tinycld-comment:hover {
     background-color: var(--editor-comment-highlight, rgba(250, 204, 21, 0.22));
 }
-/* Read-only viewer suppression. The host wraps the editor in a node
-   carrying data-tinycld-read-only-viewer="true" when the share is
-   view-only. By design (see screens/[id].tsx for the read-only design
-   decision) viewers see neither comments nor suggestions — the schema
-   marks ride through Yjs unchanged, but the visible styling is
-   suppressed so they render as plain text. */
-[data-tinycld-read-only-viewer="true"] .ProseMirror .tinycld-comment {
+/* Comment suppression for a user who may not see comments (a viewer).
+   The host wraps the editor in a node carrying
+   data-tinycld-hide-comments="true" (see the read-only design decision in
+   screens/[id].tsx). Such an editor gets no anchors; a legacy mark rides
+   through Yjs unchanged, but its styling is suppressed so it renders as
+   plain text. */
+[data-tinycld-hide-comments="true"] .ProseMirror .tinycld-comment {
     border-bottom: none;
     cursor: text;
 }
-[data-tinycld-read-only-viewer="true"] .ProseMirror .tinycld-comment:hover {
+[data-tinycld-hide-comments="true"] .ProseMirror .tinycld-comment:hover {
     background-color: transparent;
 }
 

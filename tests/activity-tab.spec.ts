@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { TEST_USER_PASSWORD, TEST_USER_USERNAME } from '../../tinycld/tests/e2e/helpers'
+import { trackRealtimeClients } from '../../tinycld/tests/e2e/realtime-release'
 import { editorRoot, uniqueDocName, uploadDocxAsDriveItem, waitForEditor } from './_menubar-helpers'
 import { createSecondUser, loginAs, shareDriveItemWith } from './helpers/seed-multi-user'
 
@@ -49,6 +50,8 @@ test.describe('Text — Activity tab', () => {
 
         const writerCtx = await browser.newContext()
         const audienceCtx = await browser.newContext()
+        trackRealtimeClients(writerCtx)
+        trackRealtimeClients(audienceCtx)
         try {
             const writer = await writerCtx.newPage()
             const audience = await audienceCtx.newPage()

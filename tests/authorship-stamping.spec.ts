@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { TEST_USER_PASSWORD, TEST_USER_USERNAME } from '../../tinycld/tests/e2e/helpers'
+import { trackRealtimeClients } from '../../tinycld/tests/e2e/realtime-release'
 import {
     editorRoot,
     FEATURE_DOC_HEADING,
@@ -39,6 +40,8 @@ test.describe('Text — Authorship stamping', () => {
 
         const aliceContext = await browser.newContext()
         const bobContext = await browser.newContext()
+        trackRealtimeClients(aliceContext)
+        trackRealtimeClients(bobContext)
         try {
             const alicePage = await aliceContext.newPage()
             const bobPage = await bobContext.newPage()

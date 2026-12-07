@@ -1,10 +1,12 @@
 import { type EditorMessage, makeMessage } from '@tinycld/core/lib/editor/message-bus/types'
 import { newRecordId } from 'pbtsdb/core'
+import type { CommentSelection } from '../lib/editor/comment-anchors'
+import { type CommentPresenceStore, createCommentPresenceStore } from './comment-presence-store'
 import type { DocumentCommentBridge } from './use-document-editor'
 
-// Internal bookkeeping for the native bridge: subscriber sets fan out
-// tap/removed events to host handlers; pending-request maps correlate
-// each round-trip across the WebView message bus.
+// Internal bookkeeping for the native bridge: the tap subscriber set and
+// the presence store take the WebView's events; pending-request maps
+// correlate each round-trip across the WebView message bus.
 //
 // Pending entries carry both the resolver and a timeout handle. In
 // normal operation the WebView replies and we clear the timeout before
@@ -19,11 +21,11 @@ import type { DocumentCommentBridge } from './use-document-editor'
 // survive renders without forcing the WebView to remount.
 export interface NativeCommentBridgeState {
     tapHandlers: Set<(commentId: string) => void>
-    removedHandlers: Set<(commentIds: string[]) => void>
+    presence: CommentPresenceStore
     selectionPending: Map<
         string,
         {
-            resolve: (range: { from: number; to: number } | null) => void
+            resolve: (selection: CommentSelection | null) => void
             timeout: ReturnType<typeof setTimeout>
         }
     >
@@ -39,7 +41,7 @@ export interface NativeCommentBridgeState {
 export function createNativeCommentBridgeState(): NativeCommentBridgeState {
     return {
         tapHandlers: new Set(),
-        removedHandlers: new Set(),
+        presence: createCommentPresenceStore(),
         selectionPending: new Map(),
         focusPending: new Map(),
     }
@@ -66,10 +68,29 @@ export interface NativeCommentBridgeOptions {
     generateRequestId?: () => string
 }
 
+function stringList(value: unknown): string[] {
+    if (!Array.isArray(value)) return []
+    return value.filter((v): v is string => typeof v === 'string')
+}
+
+function parseSelection(value: unknown): CommentSelection | null {
+    const s = value as Partial<CommentSelection> | null | undefined
+    if (!s || typeof s.from !== 'number' || typeof s.to !== 'number') return null
+    const anchor = s.anchor
+    if (!anchor || typeof anchor.start !== 'string' || typeof anchor.end !== 'string') return null
+    return {
+        from: s.from,
+        to: s.to,
+        anchor: { start: anchor.start, end: anchor.end },
+        text: typeof s.text === 'string' ? s.text : '',
+    }
+}
+
 // Dispatch a single WebView -> host comment-namespace message into the
-// state's subscriber sets / pending-request maps. Extracted out of the
-// hook for direct testing — the hook's onCommentMessage closure is
-// just a thin wrapper that hands `msg` over to this function.
+// state's subscriber set / presence store / pending-request maps.
+// Extracted out of the hook for direct testing — the hook's
+// onCommentMessage closure is just a thin wrapper that hands `msg` over
+// to this function.
 export function dispatchCommentMessage(state: NativeCommentBridgeState, msg: EditorMessage): void {
     if (msg.type === 'tap') {
         const { commentId } = (msg.payload ?? {}) as { commentId?: string }
@@ -77,10 +98,15 @@ export function dispatchCommentMessage(state: NativeCommentBridgeState, msg: Edi
         for (const handler of state.tapHandlers) handler(commentId)
         return
     }
-    if (msg.type === 'removed') {
-        const { commentIds } = (msg.payload ?? {}) as { commentIds?: string[] }
-        if (!Array.isArray(commentIds) || commentIds.length === 0) return
-        for (const handler of state.removedHandlers) handler(commentIds)
+    if (msg.type === 'presence') {
+        const { anchored, present } = (msg.payload ?? {}) as {
+            anchored?: unknown
+            present?: unknown
+        }
+        state.presence.set({
+            anchored: new Set(stringList(anchored)),
+            present: new Set(stringList(present)),
+        })
         return
     }
     if (msg.type === 'selection-response') {
@@ -90,13 +116,8 @@ export function dispatchCommentMessage(state: NativeCommentBridgeState, msg: Edi
         if (!entry) return
         state.selectionPending.delete(requestId)
         clearTimeout(entry.timeout)
-        const payload = (msg.payload ?? {}) as { range?: { from?: number; to?: number } | null }
-        const range = payload.range
-        if (range && typeof range.from === 'number' && typeof range.to === 'number') {
-            entry.resolve({ from: range.from, to: range.to })
-        } else {
-            entry.resolve(null)
-        }
+        const payload = (msg.payload ?? {}) as { selection?: unknown }
+        entry.resolve(parseSelection(payload.selection))
         return
     }
     if (msg.type === 'focus-response') {
@@ -138,14 +159,8 @@ export function createNativeCommentBridge(
     const generateRequestId = options.generateRequestId ?? newRecordId
 
     return {
-        addComment: (commentId, range) => {
-            const message = range
-                ? makeMessage('comment', 'add-with-range', { commentId, range })
-                : makeMessage('comment', 'add', { commentId })
-            postMessage()?.(message)
-        },
-        removeComment: commentId => {
-            postMessage()?.(makeMessage('comment', 'remove', { commentId }))
+        setAnchors: anchors => {
+            postMessage()?.(makeMessage('comment', 'set-anchors', { anchors }))
         },
         focusComment: commentId =>
             new Promise<boolean>(resolve => {
@@ -176,7 +191,7 @@ export function createNativeCommentBridge(
                 }
             }),
         getSelection: () =>
-            new Promise<{ from: number; to: number } | null>(resolve => {
+            new Promise<CommentSelection | null>(resolve => {
                 const requestId = generateRequestId()
                 const timeout = setTimeout(() => {
                     const entry = state.selectionPending.get(requestId)
@@ -200,11 +215,7 @@ export function createNativeCommentBridge(
                 state.tapHandlers.delete(handler)
             }
         },
-        onRemoved: handler => {
-            state.removedHandlers.add(handler)
-            return () => {
-                state.removedHandlers.delete(handler)
-            }
-        },
+        subscribePresence: state.presence.subscribe,
+        getPresence: state.presence.get,
     }
 }

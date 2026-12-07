@@ -3,6 +3,7 @@ package text
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 
 	"github.com/nathanstitt/omnidoc/pkg/omnidoc"
@@ -23,6 +24,12 @@ const (
 	rtfMimeTypeAlt = "text/rtf"
 )
 
+// errNotEditable marks a drive item whose type the editor cannot open. Such an
+// item gets no room, and a flush never writes into it: the flush writes docx
+// (or RTF) bytes, which would replace the item's own content, for example the
+// text of a .md or .txt file.
+var errNotEditable = errors.New("text: not an editable document type")
+
 // isEditableMime reports whether the text editor can open a drive item with
 // this mime — docx natively, RTF via the bridge.
 func isEditableMime(mimeType string) bool {
@@ -41,9 +48,12 @@ func isRTFMime(mimeType string) bool {
 
 // sourceBytesToDocx normalizes a drive item's stored bytes to docx so the
 // docx-shaped import/render pipeline can consume them. docx passes through
-// untouched; RTF is converted via omnidoc. Any other mime is a caller
-// bug — the editable-mime gate should have rejected it upstream.
+// untouched; RTF is converted via omnidoc. Any other mime returns
+// errNotEditable: reading it as docx would seed an empty room.
 func sourceBytesToDocx(ctx context.Context, mimeType string, data []byte) ([]byte, error) {
+	if !isEditableMime(mimeType) {
+		return nil, fmt.Errorf("%w: %q", errNotEditable, mimeType)
+	}
 	if len(data) == 0 || !isRTFMime(mimeType) {
 		return data, nil
 	}
@@ -62,7 +72,12 @@ func sourceBytesToDocx(ctx context.Context, mimeType string, data []byte) ([]byt
 // item's original format for saving. docx items keep the docx bytes; RTF items
 // get RTF back so opening a .rtf and saving preserves the format ("own your
 // data"). Returns the bytes plus the filename extension the flush should use.
+// Any other mime returns errNotEditable, so docx bytes never replace the
+// content of a file of another type.
 func docxBytesToSource(ctx context.Context, mimeType string, docxBytes []byte) (out []byte, ext string, err error) {
+	if !isEditableMime(mimeType) {
+		return nil, "", fmt.Errorf("%w: %q", errNotEditable, mimeType)
+	}
 	if !isRTFMime(mimeType) {
 		return docxBytes, "docx", nil
 	}

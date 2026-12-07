@@ -49,6 +49,11 @@ func makeDocxBootstrap(app core.App, runtime *Runtime) func(ctx context.Context,
 		if err != nil {
 			return fmt.Errorf("text: load drive_items %s: %w", roomID, err)
 		}
+		// Authorize already refuses such an item; this keeps a room that
+		// slips past it from seeding another format's bytes as docx.
+		if mt := item.GetString("mime_type"); !isEditableMime(mt) {
+			return fmt.Errorf("text: bootstrap %s (%q): %w", roomID, mt, errNotEditable)
+		}
 		rawBytes, err := readDriveItemBytes(app, item)
 		if err != nil {
 			return fmt.Errorf("text: read source for %s: %w", roomID, err)

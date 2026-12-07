@@ -376,7 +376,8 @@ func TestTextCommentsRLS_EnabledShareeCanComment(t *testing.T) {
 
 // A commentor's entire purpose is commenting. Tightening these rules must not
 // take that away — the two changes meet here, and locking the commentor out of
-// commenting is the easy mistake.
+// commenting is the easy mistake. The comment carries its anchor, which is
+// all a commentor writes: the document itself stays read-only to them.
 func TestTextCommentsRLS_CommentorCanComment(t *testing.T) {
 	env := setupTextCommentsRLSApp(t)
 	user, token := commentsUser(t, env.app, "commentor@test.local", false)
@@ -386,12 +387,15 @@ func TestTextCommentsRLS_CommentorCanComment(t *testing.T) {
 		Method: http.MethodPost,
 		URL:    "/api/collections/text_comments/records",
 		Body: strings.NewReader(`{"drive_item":"` + env.item.Id +
-			`","comment_id":"c-commentor","body":"a note","author":"` + user.Id + `","author_name":"Tester"}`),
+			`","comment_id":"c-commentor","body":"a note","author":"` + user.Id +
+			`","author_name":"Tester","anchor_start":"AAE=","anchor_end":"AAI="}`),
 		Headers: map[string]string{
 			"Authorization": token, "Content-Type": "application/json",
 		},
-		ExpectedStatus:        200,
-		ExpectedContent:       []string{`"comment_id":"c-commentor"`},
+		ExpectedStatus: 200,
+		ExpectedContent: []string{
+			`"comment_id":"c-commentor"`, `"anchor_start":"AAE="`, `"anchor_end":"AAI="`,
+		},
 		TestAppFactory:        func(t testing.TB) *tests.TestApp { return env.app },
 		DisableTestAppCleanup: true,
 	}).Test(t)

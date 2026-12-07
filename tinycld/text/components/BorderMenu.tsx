@@ -1,3 +1,4 @@
+import { pressedA11y } from '@tinycld/core/lib/a11y-state'
 import type { EditorCommands } from '@tinycld/core/lib/editor/types'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { Controller, useForm, zodResolver } from '@tinycld/core/ui/form'
@@ -245,7 +246,7 @@ function StyleChip({
         <Pressable
             accessibilityRole="button"
             accessibilityLabel={`${label} style`}
-            accessibilityState={{ selected: isActive }}
+            {...pressedA11y(isActive)}
             onPress={onPress}
             className={`px-2.5 py-1 rounded-md border ${
                 isActive ? 'border-accent bg-accent/10' : 'border-border'

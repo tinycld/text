@@ -32,20 +32,42 @@ var blankDOCX []byte
 // the shared sharelink.AuthorizeAnonRoom policy adapted to realtime's
 // ShareClaims shape.
 func authorizeAnonShare(app core.App, claims realtime.ShareClaims, roomID string) error {
-	return sharelink.AuthorizeAnonRoom(app, claims.ShareToken, claims.ItemID, roomID)
+	if err := sharelink.AuthorizeAnonRoom(app, claims.ShareToken, claims.ItemID, roomID); err != nil {
+		return err
+	}
+	return requireEditableItem(app, roomID)
 }
 
 // makeAuthorize returns the realtime.AuthorizeFn for "text-doc" rooms.
 // roomID is a drive_items.id; the user may join iff they may read the
-// item — its creator, or the holder of any drive_shares row. Viewers are
-// admitted read-only; the write gate is sharelink.ReadOnlyForConn.
+// item — its creator, or the holder of any drive_shares row — and the
+// item is a type the editor opens. Viewers are admitted read-only; the
+// write gate is sharelink.ReadOnlyForConn.
 func makeAuthorize(app core.App) func(*core.Record, string) error {
 	return func(auth *core.Record, roomID string) error {
 		if auth == nil || auth.Id == "" {
 			return driveshare.ErrNoAccess
 		}
-		return driveshare.CheckRead(app, auth.Id, roomID)
+		if err := driveshare.CheckRead(app, auth.Id, roomID); err != nil {
+			return err
+		}
+		return requireEditableItem(app, roomID)
 	}
+}
+
+// requireEditableItem refuses a room for an item the editor cannot open
+// (a .md or .txt file, or an item with no mime). Such a room would seed
+// empty, and its flush would replace the file's content with docx bytes.
+// Runs after the access check, so it never tells a stranger an item's type.
+func requireEditableItem(app core.App, roomID string) error {
+	item, err := app.FindRecordById(driveItemsCollection, roomID)
+	if err != nil {
+		return driveshare.ErrNoAccess
+	}
+	if mt := item.GetString("mime_type"); !isEditableMime(mt) {
+		return fmt.Errorf("text: room %s (%q): %w", roomID, mt, errNotEditable)
+	}
+	return nil
 }
 
 // roomKindText is the realtime roomKind name owned by this package.
@@ -73,16 +95,13 @@ const roomKindText = "text-doc"
 //     parse warnings as a banner and render read-only. The server
 //     itself drops writes from read-only connections (WritePredicate).
 func Register(app *pocketbase.PocketBase) {
+	// text binds no listener and mounts no protocol server; everything it
+	// wires is in registerShared, so every app that loads the package runs
+	// the same set of hooks and guards.
 	registerShared(app)
-	// text binds no listener and mounts no protocol server, so this single
-	// entry point serves the single-org app and a hosting tenant
-	// identically. If hosted behavior must ever differ (e.g. a listener),
-	// detect it with coreserver.GetEmbeddedContext — never fork registerShared
-	// (a composition that drifts from the shared set is how guards go missing;
-	// see the seam's own doc comment in core/server/coreserver/embedded.go).
 }
 
-// registerShared is the single source of truth for what BOTH compositions run.
+// registerShared is the single source of truth for what the package wires.
 func registerShared(app *pocketbase.PocketBase) {
 	// What an OAuth token may reach in this package. Core knows nothing about
 	// it until this runs; see oauth.Package for the shape.
@@ -157,7 +176,9 @@ func registerRealtime(app core.App, runtime *Runtime) {
 		// Wrap OnRoomCreate so the runtime also gets a handle to the
 		// *realtime.Room reference — the authorship stamper uses it to
 		// broadcast server-originated delta updates back to peers via
-		// Room.PublishDocUpdate.
+		// Room.PublishDocUpdate. OnRoomCreate runs under the broker lock,
+		// so it does no database work; the legacy comment conversion runs
+		// from OnConnect instead.
 		OnRoomCreate: func(roomID string, handle realtime.DocHandle, room *realtime.Room) {
 			runtime.noteRoom(roomID, room)
 			saveCoordinator.OnRoomCreate(roomID, handle, room)
@@ -267,12 +288,17 @@ func composeOnDocUpdateContent(fns ...realtime.OnDocUpdateContentFn) realtime.On
 //   - ReadOnly toggles the editor between read-only and editable mode.
 //     True for viewer-role users or anyone whose share role can't be
 //     resolved (fail closed); false for owner/editor.
+//   - CanComment shows the comments to the client and lets it add and
+//     reply to them: true for owner, editor and commentor. A commentor
+//     stays read-only on the document; a comment's anchor is stored on
+//     its text_comments row, not in the document (comment_anchors.go).
 //   - ImportWarnings is non-nil only for the connection that triggered
 //     the bootstrap; later joiners on the same room see []. Each
 //     warning is a {code, detail} pair the client renders as a
 //     dismissable banner.
 type serverHelloPayload struct {
 	ReadOnly       bool                `json:"readOnly"`
+	CanComment     bool                `json:"canComment"`
 	ImportWarnings []importWarningJSON `json:"importWarnings"`
 }
 
@@ -286,14 +312,19 @@ type importWarningJSON struct {
 }
 
 // makeOnConnect returns a ServerHelloFn that builds the per-client
-// MsgServerHello payload: { readOnly, importWarnings }.
+// MsgServerHello payload: { readOnly, canComment, importWarnings }.
 //
 // Pops importWarnings from the runtime so only the first joiner of a
 // freshly-bootstrapped room sees them — that's by design; the
 // warnings describe an import event that happened once at room start,
 // and a later reload should see a clean slate.
+//
+// It first converts the room's legacy comment marks: the broker calls it
+// outside its lock and before it reads this client's sync request, so the
+// client syncs the converted document (comment_anchors.go).
 func makeOnConnect(app core.App, runtime *Runtime) realtime.ServerHelloFn {
 	return func(roomID string, conn *realtime.Client) ([]byte, error) {
+		runtime.convertLegacyComments(app, roomID)
 		readOnly := sharelink.ReadOnlyForConn(app, roomID, conn)
 		// Cache on the connection so the broker's WritePredicate (hot
 		// path, every MsgDocUpdate) is a pure field read, not a per-frame
@@ -302,10 +333,32 @@ func makeOnConnect(app core.App, runtime *Runtime) realtime.ServerHelloFn {
 		warnings := runtime.PopImportWarnings(roomID)
 		payload := serverHelloPayload{
 			ReadOnly:       readOnly,
+			CanComment:     canCommentForConn(app, roomID, conn),
 			ImportWarnings: convertWarnings(warnings),
 		}
 		return json.Marshal(payload)
 	}
+}
+
+// canCommentForConn reports whether the connection may read and add
+// comments: an account whose role on the document is owner, editor or
+// commentor. An anonymous share-link visitor may not: a text_comments row
+// needs an author account, so a commentor link asks its visitor to sign in
+// with a one-time email code first, and that visitor then connects with an
+// account. Fails closed when the role cannot be resolved.
+func canCommentForConn(app core.App, roomID string, conn *realtime.Client) bool {
+	if conn.IsAnonymous() {
+		return false
+	}
+	userID := conn.AuthID()
+	if userID == "" {
+		return false
+	}
+	role, err := driveshare.ResolveRole(app, userID, roomID)
+	if err != nil {
+		return false
+	}
+	return role.CanWrite() || role == driveshare.RoleCommentor
 }
 
 // convertWarnings maps the internal translate.Warning slice to the

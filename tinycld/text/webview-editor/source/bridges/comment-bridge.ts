@@ -1,34 +1,33 @@
 import type { Editor } from '@tiptap/react'
-import { snapshotCommentIds } from '../../../lib/editor/comment-mark'
+import {
+    type CommentAnchor,
+    type CommentPresence,
+    commentPresence,
+    commentSelection,
+    findCommentRange,
+    samePresence,
+} from '../../../lib/editor/comment-anchors'
 
 // Comment bridge for the text WebView. Owns the namespace='comment'
 // half of the message-bus protocol declared in
 // @tinycld/core/lib/editor/message-bus/types.ts:
 //
 //   host → WebView
-//     comment.add                  { commentId }                       — apply mark to current selection
-//     comment.add-with-range       { commentId, range }                — set selection then mark, atomic
-//     comment.remove               { commentId }                       — strip all ranges with this id
-//     comment.selection-request    { requestId }                       — reply with current selection
-//     comment.focus-request        { requestId, commentId }            — find mark, select+scroll, reply found:boolean
+//     comment.set-anchors          { anchors: CommentAnchor[] }        — replace the drawn anchors
+//     comment.selection-request    { requestId }                       — reply with the selection + anchor
+//     comment.focus-request        { requestId, commentId }            — find range, select+scroll, reply found:boolean
 //
 //   WebView → host
-//     comment.tap                  { commentId }                       — user clicked a marked range
-//     comment.removed              { commentIds: string[] }            — marks disappeared via edits
-//     comment.selection-response   { requestId, range | null }         — reply to selection-request
+//     comment.tap                  { commentId }                       — user clicked a commented range
+//     comment.presence             { anchored: string[], present: string[] } — see CommentPresence
+//     comment.selection-response   { requestId, selection | null }     — reply to selection-request
 //     comment.focus-response       { requestId, found: boolean }       — reply to focus-request
 //
-// onTransaction diffs the commentId set before/after each transaction
-// and emits `comment.removed` when a mark vanishes (the user deleted
-// the underlying text, or an undo wiped the mark). The host treats
-// "removed" as the orphan signal — the PB row stays, the drawer just
-// shows "anchor removed".
-//
-// `add-with-range` is a single message rather than a setSelection +
-// add pair because the host (native) captures the selection *before*
-// opening the NewCommentModal — the user can interact with the modal
-// between the capture and the apply, but they must not be able to
-// move the editor's selection between two separate WebView messages.
+// Comments are anchored outside the document (lib/editor/comment-anchors.ts),
+// so nothing here writes to it: the same bridge serves a read-only
+// commentor. `selection-request` returns the anchor computed in the
+// WebView, where the editor is bound to the Yjs document; the host
+// captures it before opening the composer, which takes focus away.
 
 interface BridgeMessage<P = unknown> {
     namespace: 'comment'
@@ -50,8 +49,21 @@ export interface CommentBridge {
     destroy: () => void
 }
 
+function anchorList(payload: unknown): CommentAnchor[] {
+    const { anchors } = (payload ?? {}) as { anchors?: unknown }
+    if (!Array.isArray(anchors)) return []
+    return anchors.filter(
+        (a): a is CommentAnchor =>
+            typeof a === 'object' &&
+            a !== null &&
+            typeof (a as CommentAnchor).commentId === 'string' &&
+            typeof (a as CommentAnchor).start === 'string' &&
+            typeof (a as CommentAnchor).end === 'string'
+    )
+}
+
 export function installCommentBridge(editor: Editor, postToNative: PostToNative): CommentBridge {
-    let lastIds = snapshotCommentIds(editor.state.doc)
+    let lastPresence: CommentPresence | null = null
 
     function send<P>(type: string, payload: P, requestId?: string): void {
         const message: BridgeMessage<P> = requestId
@@ -60,25 +72,19 @@ export function installCommentBridge(editor: Editor, postToNative: PostToNative)
         postToNative(message)
     }
 
-    function onTransaction(): void {
-        const nextIds = snapshotCommentIds(editor.state.doc)
-        const removed: string[] = []
-        for (const id of lastIds) {
-            if (!nextIds.has(id)) removed.push(id)
-        }
-        lastIds = nextIds
-        if (removed.length > 0) {
-            send('removed', { commentIds: removed })
-        }
+    function reportPresence(): void {
+        const next = commentPresence(editor.state)
+        if (samePresence(lastPresence, next)) return
+        lastPresence = next
+        send('presence', { anchored: [...next.anchored], present: [...next.present] })
     }
 
     function onDomClick(evt: Event): void {
         const target = evt.target
         if (!(target instanceof Element)) return
-        // Walk up to a .tinycld-comment span carrying data-comment-id.
-        // The mark wraps its range as <span class="tinycld-comment"
-        // data-comment-id="…">…</span>; nested marks (bold inside a
-        // comment) shift the click target to the inner element.
+        // Walk up to the span carrying data-comment-id: the anchor
+        // decoration (or a legacy mark) wraps its range in one; nested
+        // marks (bold inside a comment) shift the click target inward.
         const marked = target.closest('span[data-comment-id]')
         if (!marked) return
         const commentId = marked.getAttribute('data-comment-id')
@@ -86,32 +92,10 @@ export function installCommentBridge(editor: Editor, postToNative: PostToNative)
         send('tap', { commentId })
     }
 
-    function handleAddWithRange(payload: unknown): void {
-        const { commentId, range } = (payload ?? {}) as {
-            commentId?: string
-            range?: { from?: number; to?: number }
-        }
-        if (!commentId || !range) return
-        const from = typeof range.from === 'number' ? range.from : null
-        const to = typeof range.to === 'number' ? range.to : null
-        if (from === null || to === null) return
-        // Deliberately no `.focus()` here, unlike the bare 'add'
-        // case. add-with-range is the modal-stolen-focus path:
-        // the host opened a dialog to capture the new-comment
-        // body, then submitted. Focusing the editor would steal
-        // focus back from the dismissing modal and cause a
-        // flicker. The mark applies cleanly without editor
-        // focus.
-        editor.chain().setTextSelection({ from, to }).addComment(commentId).run()
-    }
-
     function handleFocusRequest(requestId: string | undefined, payload: unknown): void {
         const { commentId } = (payload ?? {}) as { commentId?: string }
         if (!requestId || !commentId) return
-        const storage = editor.storage.tinycldComment as
-            | { findComment?: (id: string) => { from: number; to: number } | null }
-            | undefined
-        const range = storage?.findComment?.(commentId) ?? null
+        const range = findCommentRange(editor.state, commentId)
         if (range) {
             editor.chain().setTextSelection(range).scrollIntoView().focus().run()
             send('focus-response', { found: true }, requestId)
@@ -130,28 +114,14 @@ export function installCommentBridge(editor: Editor, postToNative: PostToNative)
         }
         if (parsed.namespace !== 'comment' || !parsed.type) return
         switch (parsed.type) {
-            case 'add': {
-                const { commentId } = (parsed.payload ?? {}) as { commentId?: string }
-                if (!commentId) return
-                editor.chain().focus().addComment(commentId).run()
-                return
-            }
-            case 'add-with-range': {
-                handleAddWithRange(parsed.payload)
-                return
-            }
-            case 'remove': {
-                const { commentId } = (parsed.payload ?? {}) as { commentId?: string }
-                if (!commentId) return
-                editor.chain().removeComment(commentId).run()
+            case 'set-anchors': {
+                editor.commands.setCommentAnchors(anchorList(parsed.payload))
                 return
             }
             case 'selection-request': {
                 const { requestId } = parsed
                 if (!requestId) return
-                const sel = editor.state.selection
-                const range = sel.empty ? null : { from: sel.from, to: sel.to }
-                send('selection-response', { range }, requestId)
+                send('selection-response', { selection: commentSelection(editor.state) }, requestId)
                 return
             }
             case 'focus-request': {
@@ -161,14 +131,15 @@ export function installCommentBridge(editor: Editor, postToNative: PostToNative)
         }
     }
 
-    editor.on('transaction', onTransaction)
+    editor.on('transaction', reportPresence)
     editor.view.dom.addEventListener('click', onDomClick)
     window.addEventListener('message', onMessage)
     document.addEventListener('message', onMessage as EventListener)
+    reportPresence()
 
     return {
         destroy: () => {
-            editor.off('transaction', onTransaction)
+            editor.off('transaction', reportPresence)
             editor.view.dom.removeEventListener('click', onDomClick)
             window.removeEventListener('message', onMessage)
             document.removeEventListener('message', onMessage as EventListener)

@@ -1,3 +1,4 @@
+import { pressedA11y } from '@tinycld/core/lib/a11y-state'
 import { useCommentsDrawerStore } from '@tinycld/core/lib/stores/comments-drawer-store'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { MessageSquare } from 'lucide-react-native'
@@ -55,7 +56,7 @@ export function OpenCommentsDrawerButton({
         <Pressable
             accessibilityRole="button"
             accessibilityLabel={accessibilityLabel}
-            accessibilityState={{ disabled, selected: drawerIsOpen }}
+            {...pressedA11y(drawerIsOpen, disabled)}
             disabled={disabled}
             onPress={onPress}
             {...webProps}

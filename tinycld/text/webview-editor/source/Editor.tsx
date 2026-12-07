@@ -24,8 +24,10 @@ import { Awareness, applyAwarenessUpdate, removeAwarenessStates } from 'y-protoc
 import * as Y from 'yjs'
 import { BorderedTableCell, BorderedTableHeader } from '../../lib/bordered-table-cells'
 import { BlockIndent, MAX_INDENT_LEVEL } from '../../lib/editor/block-indent'
+import { CommentAnchors } from '../../lib/editor/comment-anchors'
 import { CommentMark } from '../../lib/editor/comment-mark'
 import { DOCX_INLINE_NODES } from '../../lib/editor/docx-inline-nodes'
+import { DomSelectionSync } from '../../lib/editor/dom-selection-sync'
 import { DropCap } from '../../lib/editor/drop-cap'
 import { SlashMenu } from '../../lib/editor/slash-menu'
 import { findReplacePlugin } from '../../lib/find-replace-plugin'
@@ -217,6 +219,8 @@ export function buildEditorExtensions(options: BuildEditorExtensionsOptions = {}
         WrappedImage,
         ...DOCX_INLINE_NODES,
         CommentMark,
+        CommentAnchors,
+        DomSelectionSync,
         CodeShortcuts,
         FindReplaceExtension,
         // SlashMenu — the `bridge` strategy posts ui.show-popover /

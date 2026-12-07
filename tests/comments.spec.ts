@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { TEST_USER_PASSWORD, TEST_USER_USERNAME } from '../../tinycld/tests/e2e/helpers'
+import { trackRealtimeClients } from '../../tinycld/tests/e2e/realtime-release'
 import {
     editorRoot,
     openFreshTextDocument,
@@ -13,8 +14,10 @@ import { createSecondUser, loginAs, shareDriveItemWith } from './helpers/seed-mu
 // E2E for the text-document comments surface. Each test opens its own
 // document so a comment from one scenario can't leak into another's
 // drawer list. The comment system is layered:
-//   1. Tiptap mark — applied to the selected range.
-//   2. PB row in `text_comments` — stores body + author + thread state.
+//   1. Anchor — two Yjs relative positions for the selected range, drawn
+//      as a decoration (lib/editor/comment-anchors.ts).
+//   2. PB row in `text_comments` — stores body + author + thread state,
+//      and the anchor on the thread's root row.
 //   3. PB row in `comment_mentions` — one per `[[@user_id]]` token.
 //   4. notify hook — observes the mention insert and writes a
 //      notifications row + dispatches push.
@@ -89,11 +92,12 @@ test.describe('Text — Comments', () => {
         // Close the drawer so the editor is the only focused surface.
         await page.getByRole('button', { name: 'Close comments' }).click()
 
-        // Re-select everything and delete. The mark vanishes with the
-        // underlying text; the bridge fires `comment.removed` and the
-        // host hook merges the id into orphanedCommentIds. Focus, not a
-        // click: the whole body is now anchored, and a click on marked
-        // text opens the drawer again (useCommentTapHandler).
+        // Re-select everything and delete. The anchored range collapses
+        // with the underlying text; the bridge reports the comment as
+        // anchored but not present, and useDocumentComments marks it
+        // orphaned. Focus, not a click: the whole body is now anchored,
+        // and a click on commented text opens the drawer again
+        // (useCommentTapHandler).
         await expect(page.getByRole('dialog')).toBeHidden()
         await editorRoot(page).focus()
         await page.keyboard.down(meta)
@@ -175,6 +179,8 @@ test.describe('Text — Comments', () => {
 
         const ctxA = await browser.newContext()
         const ctxB = await browser.newContext()
+        trackRealtimeClients(ctxA)
+        trackRealtimeClients(ctxB)
         try {
             const pageA = await ctxA.newPage()
             const pageB = await ctxB.newPage()
@@ -260,6 +266,7 @@ test.describe('Text — Comments', () => {
         await shareDriveItemWith(itemId, author)
 
         const ctx = await browser.newContext()
+        trackRealtimeClients(ctx)
         try {
             const authorPage = await ctx.newPage()
             await loginAs(authorPage, author.username, author.password)
@@ -300,6 +307,7 @@ test.describe('Text — Comments', () => {
         // "Anonymous", not a blank — even though the author's membership
         // is gone.
         const viewerCtx = await browser.newContext()
+        trackRealtimeClients(viewerCtx)
         try {
             const viewer = await viewerCtx.newPage()
             await loginAs(viewer, TEST_USER_USERNAME, TEST_USER_PASSWORD)

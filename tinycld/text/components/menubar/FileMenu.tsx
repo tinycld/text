@@ -21,7 +21,7 @@ import { versionHistoryHref } from '@tinycld/drive/lib/version-history-href'
 import { router } from 'expo-router'
 import { lazy, Suspense, useState } from 'react'
 import type { PMNode } from '../../lib/markdown/types'
-import { DOCX_MIME_TYPE } from '../../lib/mime'
+import { sourceFileFormat, withExtension } from '../../lib/mime'
 import type { MenuBarProps } from './MenuBar'
 import { SaveVersionDialog } from './SaveVersionDialog'
 
@@ -38,7 +38,7 @@ const ShareDialogConnected = lazy(() => import('@tinycld/drive/components/ShareD
 
 export function FileMenu(props: MenuBarProps) {
     const orgHref = useOrgHref()
-    const { capabilities } = useEditorMount()
+    const { capabilities, mimeType } = useEditorMount()
     const copyTemplate = useCopyDriveItem()
     const hasTemplates = useHasTemplates(TEMPLATE_EXTENSIONS.docx)
     const [isSaveVersionOpen, setSaveVersionOpen] = useState(false)
@@ -97,10 +97,15 @@ export function FileMenu(props: MenuBarProps) {
     // the download holds the edits on screen, and the URL has no blob name
     // in it, so it stays valid across saves. downloadFromUrl saves on web
     // and opens the share sheet on native.
+    const sourceFormat = sourceFileFormat(mimeType)
     const downloadSource = async () => {
         if (!props.sourceFile) return
         const url = await itemFileUrl(props.documentId)
-        downloadFromUrl(url, props.documentName, DOCX_MIME_TYPE)
+        downloadFromUrl(
+            url,
+            withExtension(props.documentName, sourceFormat.extension),
+            sourceFormat.mimeType
+        )
     }
 
     // Tiptap's getJSON returns the editor's current PM JSON tree. We
@@ -140,8 +145,8 @@ export function FileMenu(props: MenuBarProps) {
         }
     }
 
-    // Exports the stored .docx blob to PDF on the server (omnidoc). Like
-    // Download (.docx), the server flushes the live room first, so the file
+    // Exports the stored file (docx or RTF) to PDF on the server (omnidoc).
+    // Like the source download, the server flushes the live room first, so the file
     // holds the edits on screen.
     const downloadPdf = () => {
         exportItem(props.documentId, props.documentName, 'pdf')
@@ -173,7 +178,7 @@ export function FileMenu(props: MenuBarProps) {
                 <AutoVersionsItem documentId={props.documentId} />
                 <Menu.Separator />
                 <Menu.Item
-                    label="Download (.docx)"
+                    label={`Download (.${sourceFormat.extension})`}
                     onSelect={downloadSource}
                     isDisabled={!props.sourceFile}
                 />

@@ -1,6 +1,7 @@
 import { expect, type Locator, type Page, test } from '@playwright/test'
 import { createShareLink } from '../../drive/tests/helpers'
 import { TEST_USER_PASSWORD, TEST_USER_USERNAME } from '../../tinycld/tests/e2e/helpers'
+import { trackRealtimeClients } from '../../tinycld/tests/e2e/realtime-release'
 import {
     editorRoot,
     FEATURE_DOC_HEADING,
@@ -54,6 +55,8 @@ test.describe('Text — inserted images reach the document viewers', () => {
 
         const owner = await browser.newContext()
         const viewer = await browser.newContext()
+        trackRealtimeClients(owner)
+        trackRealtimeClients(viewer)
         try {
             await insertImageAsOwner(await owner.newPage(), itemId)
 
@@ -72,6 +75,8 @@ test.describe('Text — inserted images reach the document viewers', () => {
         const itemId = await uploadDocxAsDriveItem(uniqueDocName('image-anon'))
         const owner = await browser.newContext()
         const visitor = await browser.newContext()
+        trackRealtimeClients(owner)
+        trackRealtimeClients(visitor)
         try {
             await insertImageAsOwner(await owner.newPage(), itemId)
             const link = await createShareLink({ itemId, role: 'viewer' })

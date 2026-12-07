@@ -2,6 +2,7 @@ package text
 
 import (
 	"os"
+	"strings"
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -110,7 +111,7 @@ func setupAuthTestApp(t *testing.T) *tests.TestApp {
 	shares.Fields.Add(&core.SelectField{
 		Name:      "role",
 		Required:  true,
-		Values:    []string{"owner", "editor", "viewer"},
+		Values:    []string{"owner", "editor", "commentor", "viewer"},
 		MaxSelect: 1,
 	})
 	if err := app.Save(shares); err != nil {
@@ -131,6 +132,7 @@ func seedSharedItem(t *testing.T, app *tests.TestApp, creator *core.Record, name
 	}
 	rec := core.NewRecord(collection)
 	rec.Set("name", name)
+	rec.Set("mime_type", testMimeForName(name))
 	rec.Set("size", 0)
 	if creator != nil {
 		rec.Set("created_by", creator.Id)
@@ -169,6 +171,7 @@ func seedDriveItem(t *testing.T, app *tests.TestApp, name string, content []byte
 	}
 	rec := core.NewRecord(collection)
 	rec.Set("name", name)
+	rec.Set("mime_type", testMimeForName(name))
 	rec.Set("size", len(content))
 	if len(content) > 0 {
 		f, err := filesystem.NewFileFromBytes(content, name)
@@ -181,6 +184,20 @@ func seedDriveItem(t *testing.T, app *tests.TestApp, name string, content []byte
 		t.Fatalf("save drive_item record: %v", err)
 	}
 	return rec
+}
+
+// testMimeForName gives a seeded drive item the mime the upload path would
+// set, so the editable-mime gates on authorize, bootstrap and flush see a
+// real document. A name with no known extension keeps an empty mime.
+func testMimeForName(name string) string {
+	switch {
+	case strings.HasSuffix(name, ".docx"):
+		return docxMimeType
+	case strings.HasSuffix(name, ".rtf"):
+		return rtfMimeType
+	default:
+		return ""
+	}
 }
 
 // authorshipFixture bundles the records seeded by seedAuthorshipFixture

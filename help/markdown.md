@@ -23,7 +23,7 @@ If you press **⌘V** instead, the editor uses the standard paste path: HTML on 
 
 The current document is converted to Markdown and saved to your downloads folder as `<document name>.md`. The file is regenerated from the live editor state each time — it always matches what you see on screen.
 
-`File → Download (.docx)` is still there next to it; `.docx` is the canonical format and round-trips every formatting feature the editor supports. Use `.md` when the destination wants Markdown.
+`File → Download (.docx)` is still there next to it; `.docx` is the canonical format and round-trips every formatting feature the editor supports. Use `.md` when the destination wants Markdown. For a document that you opened from an `.rtf` file, that item is `File → Download (.rtf)`, and it saves the RTF file.
 
 ## What survives the round-trip
 

@@ -1,31 +1,14 @@
 import { eq } from '@tanstack/db'
 import { useLiveQuery } from '@tanstack/react-db'
-import {
-    type BaseCommentRow,
-    buildThreads,
-    groupCommentsByKey,
-    type Thread,
-} from '@tinycld/core/lib/comments'
+import type { BaseCommentRow, Thread } from '@tinycld/core/lib/comments'
 import { useStore } from '@tinycld/core/lib/pocketbase'
-import { useEffect, useMemo, useState } from 'react'
-import type { TextComments } from '../types'
+import { useEffect, useMemo, useSyncExternalStore } from 'react'
+import { type CommentThreadRow, commentThreadsOf } from '../lib/comment-threads'
+import type { CommentAnchor } from '../lib/editor/comment-anchors'
+import type { CommentPresenceSnapshot } from './comment-presence-store'
 import type { DocumentCommentBridge } from './use-document-editor'
 
-// Subset of TextComments the UI cares about. Compatible with the
-// pbtsdb row shape so liveQuery results pass through unchanged.
-export type CommentRow = Pick<
-    TextComments,
-    | 'id'
-    | 'drive_item'
-    | 'comment_id'
-    | 'quoted_text'
-    | 'parent_comment'
-    | 'body'
-    | 'resolved_at'
-    | 'author'
-    | 'author_name'
-    | 'created'
->
+export type CommentRow = CommentThreadRow
 
 // Compile-time guard: CommentRow must satisfy BaseCommentRow so it
 // flows through the core thread helpers without coercion.
@@ -37,22 +20,26 @@ export interface DocumentCommentsResult {
     rows: CommentRow[]
     threadsByCommentId: Map<string, Thread<CommentRow>[]>
     getThread: (commentId: string) => Thread<CommentRow>[]
-    // Comment ids whose anchor mark vanished from the editor (the
-    // underlying text was deleted, or an undo wiped the mark). The PB
-    // row stays; the drawer marks the group orphaned and falls back to
-    // `quoted_text` for context.
+    // Comment ids whose anchor is gone from the document (the anchored
+    // text was deleted). The PB row stays; the drawer marks the group
+    // orphaned and falls back to `quoted_text` for context.
     orphanedCommentIds: Set<string>
+    // The anchors stored on the root rows, for the editor to draw.
+    anchors: CommentAnchor[]
 }
 
+// A disabled query has no data. One shared empty list keeps the memos
+// below (and the anchors handed to the editor) stable across renders.
+const NO_ROWS: CommentRow[] = []
+const noPresence = () => null
+const noSubscription = () => () => {}
+
 // Subscribes to every text_comments row for a single document, then
-// groups them by comment_id once. Per-marker reads come off the
+// groups the comment rows (not suggestion-discussion rows) by comment_id
+// once. Per-marker reads come off the
 // pre-built map so each <CommentMarker /> render is O(1).
 //
 // Wired at the screen level so all marks share one subscription.
-// Wrap with useMyLiveQuery for the bootstrap-gating side effect:
-// queries stay disabled until org context loads, preventing a
-// cross-org flash while the user navigates between documents in
-// different orgs. The query body itself doesn't filter by org —
 // text_comments rows are scoped to a single drive_item, and PB rules
 // gate access through drive_shares_via_item.
 export function useDocumentComments(
@@ -62,12 +49,10 @@ export function useDocumentComments(
 ): DocumentCommentsResult {
     const disabled = options?.disabled === true
     const [textCommentsCollection] = useStore('text_comments')
-    // useMyLiveQuery accepts `null` to short-circuit subscription —
-    // returning EMPTY here keeps the read-only design decision intact:
-    // viewers don't fetch text_comments rows so a viewer never sees
-    // comments existed on the doc. See screens/[id].tsx for the
-    // design-decision comment.
-    const { data: rows = [] } = useLiveQuery({
+    // A null query short-circuits the subscription: a user who may not
+    // comment (a viewer) never fetches text_comments rows, so they never
+    // see that comments exist on the doc. See screens/[id].tsx.
+    const { data: rows = NO_ROWS } = useLiveQuery({
         query: query =>
             disabled
                 ? null
@@ -76,33 +61,71 @@ export function useDocumentComments(
                       .where(({ comment }) => eq(comment.drive_item, driveItemId)),
     })
 
-    const [orphanedCommentIds, setOrphanedCommentIds] = useState<Set<string>>(() => new Set())
+    const presence = useSyncExternalStore(
+        commentBridge?.subscribePresence ?? noSubscription,
+        commentBridge?.getPresence ?? noPresence
+    )
 
-    useEffect(() => {
-        if (!commentBridge) return
-        return commentBridge.onRemoved(removed => {
-            if (removed.length === 0) return
-            setOrphanedCommentIds(prev => {
-                const next = new Set(prev)
-                for (const id of removed) next.add(id)
-                return next
-            })
-        })
-    }, [commentBridge])
-
-    return useMemo(() => {
+    const threads = useMemo(() => {
         const typedRows = rows as CommentRow[]
-        const byCommentId = groupCommentsByKey(typedRows, r => r.comment_id)
-        const threadsByCommentId = new Map<string, Thread<CommentRow>[]>()
-        for (const [commentId, group] of byCommentId) {
-            threadsByCommentId.set(commentId, buildThreads(group))
-        }
+        const threadsByCommentId = commentThreadsOf(typedRows)
         const getThread = (commentId: string) => threadsByCommentId.get(commentId) ?? []
-        return {
-            rows: typedRows,
-            threadsByCommentId,
-            getThread,
-            orphanedCommentIds,
-        }
-    }, [rows, orphanedCommentIds])
+        const roots = typedRows.filter(isAnchoredRoot)
+        return { rows: typedRows, threadsByCommentId, getThread, roots, anchors: anchorsOf(roots) }
+    }, [rows])
+
+    return useMemo(
+        () => ({
+            rows: threads.rows,
+            threadsByCommentId: threads.threadsByCommentId,
+            getThread: threads.getThread,
+            orphanedCommentIds: orphanedIds(threads.roots, presence),
+            anchors: threads.anchors,
+        }),
+        [threads, presence]
+    )
+}
+
+// Hands the rows' anchors to the editor whenever they change. The editor
+// is an outside system here, so this is an effect, not derived state.
+export function useCommentAnchorSync(
+    commentBridge: DocumentCommentBridge | null,
+    anchors: CommentAnchor[]
+) {
+    useEffect(() => {
+        commentBridge?.setAnchors(anchors)
+    }, [commentBridge, anchors])
+}
+
+// The root row of an anchored comment thread. Suggestion-discussion rows
+// share the collection but anchor to their suggestion, not to a range.
+function isAnchoredRoot(row: CommentRow): boolean {
+    return !row.parent_comment && !row.suggestion_id
+}
+
+function anchorsOf(roots: CommentRow[]): CommentAnchor[] {
+    const anchors: CommentAnchor[] = []
+    for (const row of roots) {
+        if (!row.anchor_start || !row.anchor_end) continue
+        anchors.push({ commentId: row.comment_id, start: row.anchor_start, end: row.anchor_end })
+    }
+    return anchors
+}
+
+// A root row with an anchor is orphaned once the editor has that anchor
+// and cannot place it. A root row without one either depends on a legacy
+// mark or never had a range (a comment made from the command line); it is
+// orphaned only when its mark was seen in this session and is gone now.
+// Nothing is orphaned before the editor first reports.
+function orphanedIds(roots: CommentRow[], presence: CommentPresenceSnapshot | null): Set<string> {
+    const orphaned = new Set<string>()
+    if (!presence) return orphaned
+    for (const row of roots) {
+        const id = row.comment_id
+        if (presence.present.has(id)) continue
+        const hasAnchor = Boolean(row.anchor_start && row.anchor_end)
+        const lost = hasAnchor ? presence.anchored.has(id) : presence.seen.has(id)
+        if (lost) orphaned.add(id)
+    }
+    return orphaned
 }

@@ -1,3 +1,4 @@
+import { pressedA11y } from '@tinycld/core/lib/a11y-state'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import { FileDiff } from 'lucide-react-native'
 import { Platform, Pressable } from 'react-native'
@@ -53,7 +54,7 @@ export function OpenReviewDrawerButton({
         <Pressable
             accessibilityRole="button"
             accessibilityLabel="Open suggestion review drawer"
-            accessibilityState={{ disabled, selected: drawerIsOpen }}
+            {...pressedA11y(drawerIsOpen, disabled)}
             disabled={disabled}
             onPress={onPress}
             {...webProps}

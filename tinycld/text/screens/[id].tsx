@@ -7,7 +7,11 @@ import { DocumentTitle as TabTitle } from '@tinycld/core/components/DocumentTitl
 import { PresenceAvatars } from '@tinycld/core/components/PresenceAvatars'
 import { ResponsiveToolbar, type ToolbarItem } from '@tinycld/core/components/ResponsiveToolbar'
 import { useAuth } from '@tinycld/core/lib/auth'
-import { type EditorMount, EditorMountProvider } from '@tinycld/core/lib/editor/editor-mount'
+import {
+    type EditorMount,
+    EditorMountProvider,
+    useEditorMount,
+} from '@tinycld/core/lib/editor/editor-mount'
 import type { EditorCommands } from '@tinycld/core/lib/editor/types'
 import { useOrgHref } from '@tinycld/core/lib/org-routes'
 import { useStore } from '@tinycld/core/lib/pocketbase'
@@ -16,7 +20,15 @@ import { useWorkspaceStore } from '@tinycld/core/lib/stores/workspace-store'
 import { CopyToFolderDialog } from '@tinycld/drive/components/CopyToFolderDialog'
 import type { Editor as TiptapEditor } from '@tiptap/react'
 import { router, useLocalSearchParams } from 'expo-router'
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import {
+    type ReactElement,
+    useCallback,
+    useEffect,
+    useMemo,
+    useRef,
+    useState,
+    useSyncExternalStore,
+} from 'react'
 import { ActivityIndicator, Platform, ScrollView, Text, View } from 'react-native'
 import * as Y from 'yjs'
 import { OpenCommentsDrawerButton } from '../components/comments/OpenCommentsDrawerButton'
@@ -38,7 +50,7 @@ import { ReviewDrawer } from '../components/suggestions/ReviewDrawer'
 import { SuggestionThreadSheet } from '../components/suggestions/SuggestionThreadSheet'
 import { WordCountBadge } from '../components/WordCountBadge'
 import { useClientAuthors } from '../hooks/use-client-authors'
-import { useDocumentComments } from '../hooks/use-document-comments'
+import { useCommentAnchorSync, useDocumentComments } from '../hooks/use-document-comments'
 import { useDocumentFileActions } from '../hooks/use-document-file-actions'
 import type { DocumentSuggestionsResult } from '../hooks/use-document-suggestions'
 import { useNewCommentFlow } from '../hooks/use-new-comment-flow'
@@ -57,6 +69,7 @@ import {
 import { walkParagraphAuthors } from '../lib/authorship/walk-paragraph-authors'
 import { colorForUser } from '../lib/color-for-user'
 import { FindReplaceEditorContext } from '../lib/find-replace-editor-context'
+import { isTextEditableMime } from '../lib/mime'
 import { useFindReplaceStore } from '../lib/stores/find-replace-store'
 import { bulkAccept, bulkReject } from '../lib/suggestions/bulk-resolve'
 import { createEditorModeStore, EDITOR_MODE_VIEWING } from '../stores/editor-mode-store'
@@ -75,6 +88,16 @@ const EMPTY_SUGGESTIONS_RESULT: DocumentSuggestionsResult = { anchored: [], orph
 const MISSING_ITEM_GRACE_MS = 1500
 
 export function TextEditorFromMount({ mount }: { mount: EditorMount }) {
+    // The server opens no room for a type the editor cannot open (a .md or
+    // .txt file, for example a rail link saved before uploads refused them),
+    // so say so instead of waiting on a room that never comes.
+    if (!isTextEditableMime(mount.mimeType)) {
+        return <CenteredMessage label="Text cannot open this type of file." />
+    }
+    return <EditableTextEditor mount={mount} />
+}
+
+function EditableTextEditor({ mount }: { mount: EditorMount }) {
     const room = useTextRoom(mount.itemId, {
         identity: mount.identity,
         realtimeCredential: mount.realtimeCredential,
@@ -186,6 +209,7 @@ interface DocumentScreenProps {
 }
 
 function DocumentScreen({ itemName, itemFile, room, driveItemId }: DocumentScreenProps) {
+    const mount = useEditorMount()
     // Window hook exposing the live Y.Doc for e2e specs to page.evaluate
     // against (e.g. the Phase 3a authorship-stamping spec reads
     // doc.getMap('clientAuthors')). Web-only — native runs the editor inside
@@ -278,18 +302,26 @@ function DocumentScreen({ itemName, itemFile, room, driveItemId }: DocumentScree
     // org context (author user ids, review timelines, internal
     // edit discussion) we don't intend to share.
     //
-    // The decision drives three categories of gating, all keyed off
-    // `showCollaborativeAffordances`:
+    // A commentor is read-only on the document but takes part in its
+    // comments: `canComment` (the server's hello.canComment, and the
+    // mount's capability, which is false for an anonymous visitor) gates
+    // the comment surfaces. A comment's anchor lives on its text_comments
+    // row, not in the document, so commenting needs no document write.
+    // Suggestions, presence and authorship stay with the writers, keyed
+    // off `showCollaborativeAffordances`.
+    //
+    // The decision drives three categories of gating:
     //   1. UI surfaces (drawers, popovers, modals, toolbar buttons)
     //      are not mounted at all in this screen below.
     //   2. Data subscriptions (useDocumentComments live query,
     //      useDocumentSuggestionBridge) short-circuit via their
     //      `disabled` props so we don't pay the network/CPU cost
     //      and the server doesn't see a viewer querying text_comments.
-    //   3. Visible mark renders (comment underlines, suggestion
-    //      decoration colors) are suppressed via the
-    //      `data-tinycld-read-only-viewer` attribute on the editor
-    //      host — see editor-content-styles.ts for the CSS.
+    //   3. Visible renders (legacy comment underlines, suggestion
+    //      decoration colors) are suppressed: legacy comment marks via
+    //      the `data-tinycld-hide-comments` attribute on the editor host
+    //      (see editor-content-styles.ts), suggestion decorations by
+    //      leaving their plugins out of a read-only editor.
     //
     // Server-side, this is mirrored by gating buffer.Note (the
     // editEvents Y.Array producer) on at least one other writer
@@ -298,6 +330,7 @@ function DocumentScreen({ itemName, itemFile, room, driveItemId }: DocumentScree
     //
     // Discussed in https://github.com/tinycld/text/pull/8 review.
     const showCollaborativeAffordances = !isReadOnly
+    const canComment = hello.canComment && mount.capabilities.canComment
     const { canEdit, canSuggest, canResolve } = useSuggestionPermissions(driveItemId)
 
     // Suggestion review pipeline. The bridge surfaces the same
@@ -446,8 +479,9 @@ function DocumentScreen({ itemName, itemFile, room, driveItemId }: DocumentScree
     // Suggesting-mode pill change pushed it up by a few pixels).
     const [headerStackHeight, setHeaderStackHeight] = useState(0)
     const documentComments = useDocumentComments(driveItemId, commentBridge, {
-        disabled: !showCollaborativeAffordances,
+        disabled: !canComment,
     })
+    useCommentAnchorSync(commentBridge, documentComments.anchors)
     useCommentsLifecycle(driveItemId)
     useCommentTapHandler(driveItemId, commentBridge, documentComments)
     useSuggestionClickHandler(driveItemId, reviewDrawerStore, !showCollaborativeAffordances)
@@ -456,7 +490,7 @@ function DocumentScreen({ itemName, itemFile, room, driveItemId }: DocumentScree
         driveItemId,
         commentBridge,
         selectionEmpty: toolbarState.selectionEmpty ?? true,
-        editable: !isReadOnly,
+        canComment,
     })
 
     // Open (unresolved, non-orphaned) thread count drives the badge on
@@ -517,7 +551,26 @@ function DocumentScreen({ itemName, itemFile, room, driveItemId }: DocumentScree
             overflow: 'hide',
         }
     )
-    const headerRightItems: ToolbarItem[] = showCollaborativeAffordances
+    // The toolbar shows its new-comment button only when it gets a flow.
+    const toolbarCommentFlow = canComment
+        ? {
+              canStart: newCommentFlow.canStart,
+              isOpen: newCommentFlow.isOpen,
+              start: newCommentFlow.start,
+          }
+        : undefined
+    // Likewise the context menu shows "Add comment" only when it gets a
+    // handler, so a viewer sees no row rather than a disabled one.
+    const contextMenuAddComment = canComment ? newCommentFlow.start : undefined
+    // data-tinycld-hide-comments flips the CSS selectors in
+    // editor-content-styles.ts that hide legacy comment underlines for a
+    // user who may not see comments. The schema mark still ships (Yjs parse
+    // parity); only its styling is suppressed. Anchor decorations need no
+    // such switch: that user's editor gets no anchors.
+    const editorHostAttrs: Record<string, string> = canComment
+        ? {}
+        : { 'data-tinycld-hide-comments': 'true' }
+    const headerRightItems: ToolbarItem[] = canComment
         ? [
               {
                   type: 'custom',
@@ -565,11 +618,7 @@ function DocumentScreen({ itemName, itemFile, room, driveItemId }: DocumentScree
                         commands={commands}
                         state={toolbarState}
                         disabled={isReadOnly}
-                        newCommentFlow={{
-                            canStart: newCommentFlow.canStart,
-                            isOpen: newCommentFlow.isOpen,
-                            start: newCommentFlow.start,
-                        }}
+                        newCommentFlow={toolbarCommentFlow}
                         modeStore={modeStore}
                         canEdit={canEdit}
                         canSuggest={canSuggest}
@@ -582,7 +631,7 @@ function DocumentScreen({ itemName, itemFile, room, driveItemId }: DocumentScree
                     toolbarState={toolbarState}
                     editable={!isReadOnly}
                     onRequestInsertLink={() => setContextLinkOpen(true)}
-                    onRequestAddComment={newCommentFlow.start}
+                    onRequestAddComment={contextMenuAddComment}
                     canAddComment={newCommentFlow.canStart}
                     className="flex-1"
                 >
@@ -590,18 +639,7 @@ function DocumentScreen({ itemName, itemFile, room, driveItemId }: DocumentScree
                         <ScrollView className="flex-1">
                             <View
                                 className="p-6 max-w-[800px] w-full self-center"
-                                // data-tinycld-read-only-viewer flips the
-                                // CSS selectors in editor-content-styles.ts
-                                // that suppress comment underlines + the
-                                // suggestion decoration colors. The schema
-                                // marks still ship (Yjs parse parity);
-                                // only the visible styling is suppressed.
-                                // See the read-only design decision above.
-                                {...(isReadOnly
-                                    ? ({
-                                          'data-tinycld-read-only-viewer': 'true',
-                                      } as Record<string, string>)
-                                    : {})}
+                                {...editorHostAttrs}
                             >
                                 <EditorComponent />
                                 <FindReplaceShell />
@@ -632,18 +670,19 @@ function DocumentScreen({ itemName, itemFile, room, driveItemId }: DocumentScree
                     itemId={driveItemId}
                     onCopied={newItemId => router.replace(orgHref('text/[id]', { id: newItemId }))}
                 />
-                {/* Comment + suggestion surfaces (drawer, review drawer, */}
-                {/* native bottom sheet, new-comment modal) are gated on  */}
-                {/* showCollaborativeAffordances so read-only viewers see */}
-                {/* none of them. See the read-only design decision      */}
-                {/* comment near the isReadOnly derivation above.        */}
+                {/* Comment surfaces show to anyone who may comment; the */}
+                {/* suggestion surfaces (review drawer, native bottom    */}
+                {/* sheet) only to writers. See the read-only design     */}
+                {/* decision near the isReadOnly derivation above.       */}
+                <CommentSurfaces
+                    isVisible={canComment}
+                    driveItemId={driveItemId}
+                    documentComments={documentComments}
+                    commentBridge={commentBridge}
+                    composer={newCommentFlow.modal}
+                />
                 {showCollaborativeAffordances && (
                     <>
-                        <TextCommentDrawer
-                            driveItemId={driveItemId}
-                            documentComments={documentComments}
-                            commentBridge={commentBridge}
-                        />
                         <ReviewDrawer
                             driveItemId={driveItemId}
                             // The drawer's focused-state thread renders a
@@ -698,7 +737,6 @@ function DocumentScreen({ itemName, itemFile, room, driveItemId }: DocumentScree
                             onReject={resolveService.reject}
                             store={reviewDrawerStore}
                         />
-                        {newCommentFlow.modal}
                     </>
                 )}
                 <SlashMenu
@@ -747,8 +785,38 @@ function useCommentsLifecycle(driveItemId: string) {
     }, [driveItemId, thread, reset, open])
 }
 
-// Bridges editor mark taps to the comments drawer. The bridge gives us
-// a commentId (the mark's group key); the store focuses on a thread
+interface CommentSurfacesProps {
+    isVisible: boolean
+    driveItemId: string
+    documentComments: ReturnType<typeof useDocumentComments>
+    commentBridge: ReturnType<typeof useTextDocument>['commentBridge']
+    composer: ReactElement
+}
+
+// The comments drawer and the new-comment composer, for a user who may
+// comment (owner, editor, commentor).
+function CommentSurfaces({
+    isVisible,
+    driveItemId,
+    documentComments,
+    commentBridge,
+    composer,
+}: CommentSurfacesProps) {
+    if (!isVisible) return null
+    return (
+        <>
+            <TextCommentDrawer
+                driveItemId={driveItemId}
+                documentComments={documentComments}
+                commentBridge={commentBridge}
+            />
+            {composer}
+        </>
+    )
+}
+
+// Bridges taps on commented text to the comments drawer. The bridge gives
+// us a commentId (the range's group key); the store focuses on a thread
 // root id, so we resolve via the screen's already-built thread map.
 // Reading the map through a ref keeps the bridge subscription stable
 // across keystrokes — re-subscribing on every transaction would drop

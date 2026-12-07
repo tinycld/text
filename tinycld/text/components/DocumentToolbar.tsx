@@ -1,6 +1,7 @@
 import { HelpSearchButton } from '@tinycld/core/components/help/HelpSearchButton'
 import { ResponsiveToolbar, type ToolbarItem } from '@tinycld/core/components/ResponsiveToolbar'
 import { Tooltip } from '@tinycld/core/components/Tooltip'
+import { pressedA11y } from '@tinycld/core/lib/a11y-state'
 import type { EditorCommands, EditorToolbarState } from '@tinycld/core/lib/editor/types'
 import { useThemeColor } from '@tinycld/core/lib/use-app-theme'
 import {
@@ -455,13 +456,14 @@ type RightItemsInput = Pick<
     | 'driveItemId'
 >
 
-// Comment + suggestion-review affordances are not shown on read-only mounts.
-// `disabled` already signals "this is a viewer" via the screen's
-// hello.readOnly wiring — by the read-only design decision (see
-// screens/[id].tsx) we omit these buttons entirely rather than rendering them
-// disabled. The mode menu likewise hides because Viewing is the only
-// meaningful mode. Pinned at the right edge: they are the document's chrome,
-// not formatting.
+// The new-comment button shows when the screen passes a comment flow,
+// which it does for anyone who may comment — a read-only commentor
+// included. The suggestion-review button is not shown on read-only mounts:
+// `disabled` signals that via the screen's hello.readOnly wiring, and by
+// the read-only design decision (see screens/[id].tsx) we omit it entirely
+// rather than rendering it disabled. The mode menu likewise hides because
+// Viewing is the only meaningful mode. Pinned at the right edge: they are
+// the document's chrome, not formatting.
 function useRightItems({
     disabled,
     newCommentFlow,
@@ -472,7 +474,7 @@ function useRightItems({
     canSuggest = true,
 }: RightItemsInput): ToolbarItem[] {
     const items: ToolbarItem[] = []
-    if (newCommentFlow && !disabled) {
+    if (newCommentFlow) {
         items.push(SEPARATOR, {
             type: 'custom',
             key: 'new-comment',
@@ -557,7 +559,7 @@ const FormatButton = forwardRef<ViewInstance, FormatButtonProps>(function Format
                 ref={ref}
                 accessibilityRole="button"
                 accessibilityLabel={accessibilityLabel}
-                accessibilityState={{ disabled, selected: isActive }}
+                {...pressedA11y(isActive, disabled)}
                 disabled={disabled}
                 onPress={onPress}
                 {...webProps}

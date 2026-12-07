@@ -25,20 +25,28 @@ Editing features:
   — on both platforms, whatever doesn't fit the width folds into a
   **More** menu; the pickers and the table menu become submenus there
 - Collapsing document header — the title always stays, and so does the
-  comments-drawer button for a writer; presence avatars, save status,
+  comments-drawer button for anyone who may comment; presence avatars, save status,
   word count, and the reconnecting indicator drop one by one as width
   runs out
 - Import-warning banner (`ImportWarningBanner`) under the header — shows
   the parser warnings (for example, stripped or coerced content) that
   the server sends in `MsgServerHello.importWarnings` to the first
   joiner after the docx is parsed
-- Read-only connections see no comments, suggestions, presence
-  avatars or comment / suggestion colors, and every menu-bar menu is
-  disabled; see the read-only design note in `screens/[id].tsx`. A
-  connection is read-only when its user cannot write the item
-  (`!driveshare.CanWrite` in core's `sharelink.ReadOnlyForConn`): a
-  `viewer` or `commentor` share, or a view-only link. So a `commentor`
-  also sees no comments in the editor
+- Read-only connections see no suggestions, presence avatars or
+  suggestion colors, and every menu-bar menu is disabled; see the
+  read-only design note in `screens/[id].tsx`. A connection is
+  read-only when its user cannot write the item (`!driveshare.CanWrite`
+  in core's `sharelink.ReadOnlyForConn`): a `viewer` or `commentor`
+  share, or a view-only link. Comments are gated separately by
+  `MsgServerHello.canComment` (owner, editor and commentor accounts):
+  a `commentor` is read-only on the document but reads, adds and
+  replies to comments. A `viewer` can do none of these: the editor
+  hides comments, and the `text_comments` list, view and create rules
+  (migration `1796500001_text_comments_comment_roles.js`) admit only
+  the document's creator and `owner`, `editor` and `commentor` share
+  rows, so a viewer cannot reach them over REST either. An anonymous visitor of
+  a commentor link signs in with a one-time email code before they can
+  comment, because a comment row needs an author account
 - Font family and font size pickers; text color and highlight
 - Tables with cell shading and per-edge borders, plus a `TableMenu`
   for structural ops; the context menu also has **Merge cells** /
@@ -46,7 +54,8 @@ Editing features:
 - Inline images (paste / drag-drop / file picker), with resize and
   text-wrap modes (inline, left, right, break)
 - Threaded comments anchored to selections (`NewCommentModal`,
-  `TextCommentDrawer`, `useDocumentComments`)
+  `TextCommentDrawer`, `useDocumentComments`); the anchor is stored on
+  the comment row, not in the document (see **Comments and mentions**)
 - @-mentions of other users on the server (`useMentionSuggestions`)
 - Slash menu (`SlashMenu`) for block-level insertions; link popover
   (`LinkPopover`) for inline link editing
@@ -64,6 +73,10 @@ Editing features:
   to PDF on the server through drive's `exportItem` (`FileMenu`); like
   **Download (.docx)** the server flushes the live room first, so the
   file holds the edits on screen
+- Source download — **File → Download (.docx)** saves the stored file.
+  For an RTF document the item is **Download (.rtf)** and saves the
+  RTF file, because the save keeps an RTF document in RTF
+  (`sourceFileFormat` in `lib/mime.ts`)
 - Manual version snapshots — **File → Save version** flushes the
   current Y.Doc to a labeled `drive_item_versions` row so a named
   state can be restored later. When the room is live the row stores
@@ -102,11 +115,15 @@ Editing features:
   last-opened doc, the rail surfaces **New document** / **Upload
   files** / **Recent files** / **All files**; otherwise the rail
   deep-links straight back to the most recent doc. Upload accepts
-  `.docx`, `.rtf`, `.md` and `.txt`; a single upload opens straight in
-  the editor, several go to drive's Recent view. The editor opens only
-  docx and RTF (`isEditableMime` in `server/source_format.go`): the
-  bootstrap reads an uploaded `.md` or `.txt` file as docx, the seed
-  fails, and the editor opens an empty document
+  `.docx` and `.rtf` only; a single upload opens straight in the
+  editor, several go to drive's Recent view. Any other file (for
+  example `.md` or `.txt`) is not uploaded, and a toast names it. The
+  editor opens only docx and RTF (`isEditableMime` in
+  `server/source_format.go`). The server enforces this too: it opens
+  no room for an item of another type, and its bootstrap and flush
+  refuse such an item, so a save never writes docx bytes over the
+  content of a `.md` or `.txt` file. The editor screen shows "Text
+  cannot open this type of file." for such an item
 - Keyboard shortcuts (full list in the in-app help topic
   `text:keyboard-shortcuts`)
 
@@ -311,7 +328,9 @@ Text registers itself as a `realtime.RoomKind` named `"text-doc"` (see
    the `readOnly` flag in `MsgServerHello`: a connection is read-only
    unless its user can write the item (`!driveshare.CanWrite`, so
    `viewer` and `commentor` ⇒ read-only; missing / unresolvable role ⇒
-   fail closed).
+   fail closed). It also drives `canComment`: true for an `owner`,
+   `editor` or `commentor` account, false for a `viewer` and for an
+   anonymous visitor.
 2. **Open** — the broker decides where the document comes from. A
    document whose room emptied within the last 30 minutes is still in
    memory (parked) and is reused as is. Otherwise, if a checkpoint is
@@ -419,6 +438,30 @@ mutations go through core's `useBaseCommentMutations`
 `useMentionSuggestions` against the server's `users` collection (the
 current user is excluded; guests can't enumerate the roster).
 
+A thread's anchor is not in the `Y.Doc` either. The root row stores two
+Yjs relative positions, `anchor_start` and `anchor_end` (base64 of
+`Y.encodeRelativePosition`). The `CommentAnchors` extension
+(`lib/editor/comment-anchors.ts`) resolves them against the document
+and draws the range as an inline decoration, so the range follows
+concurrent edits and adding a comment writes nothing to the document.
+That is what lets a read-only `commentor` comment: the server drops
+every document write from their connection. A thread whose range lost
+all its text shows as orphaned in the drawer, with its `quoted_text`.
+
+Comments made before anchors moved to the rows are anchored by a
+`tinycldComment` mark in the document. The mark stays in the schema and
+the editor still reads it. When a client connects, the server stores
+each marked comment's anchor on its root row and removes the mark
+(`server/comment_anchors.go`, run from `OnConnect`). That runs outside
+the broker lock and before the server answers the client's sync, so the
+client syncs the converted document; clients already in the room get the
+mark removal as an update. The database writes hold neither the broker
+nor the document. A comment whose row cannot be written keeps its mark.
+
+Word comments in an imported `.docx` are a separate mark, `comment`,
+handled by `server/translate` on import and export. The app's comments
+are not written to the `.docx`, with marks or with anchors.
+
 ## Platform support
 
 | Feature                            | Web | Native (iOS / Android) |
@@ -481,6 +524,8 @@ text/
         bootstrap.go        docx / RTF → Y.Doc on first open
         flush.go            Y.Doc → docx (→ RTF) → drive_items.file
         source_format.go    docx ↔ RTF bridge, isEditableMime
+        comment_anchors.go  converts legacy tinycldComment marks to anchors
+                            on text_comments rows (run from OnConnect)
         blank.docx          embedded blank document for blankfile
         authorship_probe.go, authorship_cache.go, authorship_writer.go,
         authorship_stamper.go   server-side authorship stamping of
@@ -501,7 +546,9 @@ text/
         translate/          omnidoc docx ↔ ProseMirror JSON, plus
                             suggestion_marks, format_change_marks,
                             suggestions_part — full round-trip of
-                            <w:ins>/<w:del>/tracked block changes
+                            <w:ins>/<w:del>/tracked block changes;
+                            mark_spans.go finds and removes the runs that
+                            carry a mark in a Y.Doc
         render/             sanitize.go — text's HTML sanitizer allowlist
                             + RendererVersion for the preview endpoint
         *_test.go           Go tests sit beside the files they cover, e.g.
@@ -530,7 +577,9 @@ text/
                             use-activity-entries, use-client-authors, …
         stores/             editor-mode-store, review-drawer-store,
                             authorship-display-store
-        lib/                editor config, find/replace, image handling
+        lib/                editor config, find/replace, image handling;
+                            comment-threads.ts groups comment rows into
+                            threads (suggestion replies left out)
             suggestions/    build-extensions, command-layer, decorations,
                             block/format/table change utils, bulk-resolve,
                             click-to-focus, discussions, resolve,
@@ -540,7 +589,9 @@ text/
             markdown/       md-to-pm, pm-to-md
             print/          handle-print (.web / .native) + print CSS
             editor/         slash menu, drop cap, block indent, comment
-                            mark, docx inline nodes
+                            anchors + legacy comment mark, docx inline nodes,
+                            dom-selection-sync (a key acts at the caret the
+                            page shows, even before selectionchange arrives)
             anchored-overlay/  overlay controller + UI message bus
             stores/         find/replace, image-selection, slash-menu stores
         webview-editor/     ProseMirror build hosted by core's editor-webview

@@ -34,7 +34,13 @@ Each collaborator is listed below the input with their current role. Switch thei
 
 ## Who can see and post comments
 
-Everyone with access to the document can read its comments, and the document's creator can always see and post comments even if they hold no share of their own. Suspended accounts are excluded from every comment operation, regardless of any share they were given while active.
+Owners, editors and commentors see the document's comments and can add and reply to them. The document's creator can always see and post comments, even if they hold no share of their own. A viewer cannot see, add or reply to comments, in the editor or through the API.
+
+A commentor cannot change the document's text. To add a comment, a commentor selects the text and clicks **New comment** in the toolbar (or right-clicks and chooses **Add comment**). The comment is attached to that text and moves with it when other people edit the document.
+
+A visitor who opens a commentor link must first confirm their email address with the one-time code. After that, they can comment.
+
+Suspended accounts are excluded from every comment operation, regardless of any share they were given while active.
 
 ## See also
 

@@ -27,7 +27,25 @@ test.describe('Text No-File panel', () => {
         await expect(page.getByRole('link', { name: 'All' })).toBeVisible()
 
         // Hint copy underneath the Upload card surfaces the accepted formats.
-        await expect(page.getByText('.docx, .rtf, .md, .txt')).toBeVisible()
+        await expect(page.getByText('.docx, .rtf', { exact: true })).toBeVisible()
+    })
+
+    // Text edits only docx and RTF. A .md or .txt file opened in the editor
+    // showed an empty document, and its first save replaced the file's text
+    // with docx bytes. The panel must refuse such a file and keep the user on
+    // the panel, with no new document.
+    test('Upload refuses a .md or .txt file', async ({ page }) => {
+        await expect(page.getByRole('heading', { level: 1, name: 'A blank page.' })).toBeVisible()
+
+        await page.getByTestId('nofile-upload-input').setInputFiles([
+            { name: 'notes.md', mimeType: 'text/markdown', buffer: Buffer.from('# Notes\n') },
+            { name: 'todo.txt', mimeType: 'text/plain', buffer: Buffer.from('buy milk\n') },
+        ])
+
+        await expect(page.getByText('Text cannot open these files')).toBeVisible()
+        await expect(page.getByText(/notes\.md, todo\.txt/)).toBeVisible()
+        await expect(page.getByRole('heading', { level: 1, name: 'A blank page.' })).toBeVisible()
+        await expect(page.locator('.tinycld-document-editor .ProseMirror')).toHaveCount(0)
     })
 
     test('New document creates a document and opens it', async ({ page }) => {

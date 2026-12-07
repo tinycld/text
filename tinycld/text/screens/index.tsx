@@ -15,6 +15,7 @@ import { LayoutTemplate } from 'lucide-react-native'
 import { useCallback, useState } from 'react'
 import { Pressable, Text, View } from 'react-native'
 import { useCreateBlankTextDocument } from '../hooks/use-text-documents'
+import { isTextEditableMime } from '../lib/mime'
 
 const DOCX_MIME = 'application/vnd.openxmlformats-officedocument.wordprocessingml.document'
 const MD_MIME = 'text/markdown'
@@ -87,8 +88,8 @@ export default function TextIndex() {
                 headline="A blank page."
                 sublabel="Where the next thought lands."
                 newLabel="New document"
-                uploadHint=".docx, .rtf, .md, .txt"
-                accept=".docx,.rtf,.md,.txt,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/rtf,text/rtf,text/markdown,text/plain"
+                uploadHint=".docx, .rtf"
+                accept=".docx,.rtf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,application/rtf,text/rtf"
                 onCreateNew={handleCreateNew}
                 onUpload={handleUpload}
                 isPending={isBusy}
@@ -153,10 +154,24 @@ async function handleUploadFiles({
     orgHref,
     addToast,
 }: UploadHandlerArgs): Promise<void> {
-    const single = files.length === 1
+    // The editor opens only docx and RTF. The picker's `accept` does not stop
+    // a drop or the picker's "All files" option, and a .md or .txt file opened
+    // here showed an empty document whose save replaced the file's text.
+    const editable = files.filter(file => isTextEditableMime(mimeForFile(file)))
+    const refused = files.filter(file => !isTextEditableMime(mimeForFile(file)))
+    if (refused.length > 0) {
+        addToast({
+            title: 'Text cannot open these files',
+            body: `Text opens only .docx and .rtf files. Not uploaded: ${refused.map(file => file.name).join(', ')}`,
+            variant: 'error',
+            duration: 8000,
+        })
+    }
+
+    const single = editable.length === 1
     const createdIds: string[] = []
     const failures: string[] = []
-    for (const file of files) {
+    for (const file of editable) {
         try {
             const result = await createMutation({
                 body: file,
@@ -172,7 +187,7 @@ async function handleUploadFiles({
 
     if (failures.length > 0) {
         addToast({
-            title: failures.length === files.length ? 'Upload failed' : 'Some files failed',
+            title: failures.length === editable.length ? 'Upload failed' : 'Some files failed',
             body:
                 failures.length === 1
                     ? `${failures[0]} could not be uploaded.`

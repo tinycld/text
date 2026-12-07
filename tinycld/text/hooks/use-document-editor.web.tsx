@@ -22,7 +22,12 @@ import { BackgroundColor } from '@tiptap/extension-text-style/background-color'
 import { FontFamily } from '@tiptap/extension-text-style/font-family'
 import { FontSize } from '@tiptap/extension-text-style/font-size'
 import { NodeSelection, Plugin, PluginKey } from '@tiptap/pm/state'
-import { EditorContent, ReactNodeViewRenderer, useEditor } from '@tiptap/react'
+import {
+    EditorContent,
+    ReactNodeViewRenderer,
+    type Editor as TiptapEditor,
+    useEditor,
+} from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import { useEffect, useMemo, useRef } from 'react'
 import { View } from 'react-native'
@@ -34,8 +39,10 @@ import { applyCellBorders } from '../lib/apply-cell-borders'
 import { applyCellShading } from '../lib/apply-cell-shading'
 import { BorderedTableCell, BorderedTableHeader } from '../lib/bordered-table-cells'
 import { BlockIndent, MAX_INDENT_LEVEL } from '../lib/editor/block-indent'
-import { CommentMark, snapshotCommentIds } from '../lib/editor/comment-mark'
+import { CommentAnchors, commentPresence } from '../lib/editor/comment-anchors'
+import { CommentMark } from '../lib/editor/comment-mark'
 import { DOCX_INLINE_NODES } from '../lib/editor/docx-inline-nodes'
+import { DomSelectionSync, syncSelectionFromDom } from '../lib/editor/dom-selection-sync'
 import { DropCap } from '../lib/editor/drop-cap'
 import { SlashMenu } from '../lib/editor/slash-menu'
 import { EDITOR_CONTENT_STYLES } from '../lib/editor-content-styles'
@@ -56,6 +63,7 @@ import {
     deriveCurrentFontSize,
     deriveCurrentTextColor,
 } from '../webview-editor/source/editor-state'
+import { createCommentPresenceStore } from './comment-presence-store'
 import { useClientAuthors } from './use-client-authors'
 import type { DocumentEditorResult } from './use-document-editor'
 import { createWebCommentBridge } from './web-comment-bridge'
@@ -82,6 +90,31 @@ import { createWebCommentBridge } from './web-comment-bridge'
 // the emitter rewrites the same attr back to ImagePositionFloatLeft/
 // FloatRight + ImageWrapSquare on save.
 const IMAGE_DOUBLE_CLICK_KEY = new PluginKey('tinycld:image-double-click')
+
+// A menu row hands the focus to its trigger before it runs, and Tiptap's
+// focus command moves the focus back to the editor only on the next
+// animation frame. Keys typed in that frame went to the menu trigger and
+// were lost (Format → Bold, then typing at once, typed nothing bold).
+// Focusing the view first, synchronously, keeps the editor focused for the
+// command and for the typing that follows it; the chain's own focus() then
+// finds the view focused and leaves it as it is. view.focus() writes the
+// editor's selection to the page, so a DOM selection the editor has not read
+// yet (see dom-selection-sync.ts) is read first rather than overwritten.
+function focusedChain(editor: TiptapEditor | null) {
+    if (!editor) return undefined
+    focusView(editor)
+    return editor.chain().focus()
+}
+
+function focusEditor(editor: TiptapEditor) {
+    focusView(editor)
+    editor.commands.focus()
+}
+
+function focusView(editor: TiptapEditor) {
+    syncSelectionFromDom(editor.view)
+    editor.view.focus()
+}
 
 const WrappedImage = Image.extend({
     inline: true,
@@ -373,7 +406,7 @@ export function useDocumentEditor(options: UseDocumentEditorOptions): DocumentEd
                             createDriveItem.mutate,
                             attachedToRef.current,
                             src => {
-                                tiptapEditor?.chain().focus().setImage({ src }).run()
+                                focusedChain(tiptapEditor)?.setImage({ src }).run()
                             }
                         )
                     }
@@ -388,7 +421,7 @@ export function useDocumentEditor(options: UseDocumentEditorOptions): DocumentEd
                             createDriveItem.mutate,
                             attachedToRef.current,
                             src => {
-                                tiptapEditor?.chain().focus().setImage({ src }).run()
+                                focusedChain(tiptapEditor)?.setImage({ src }).run()
                             }
                         )
                     }
@@ -470,6 +503,8 @@ export function useDocumentEditor(options: UseDocumentEditorOptions): DocumentEd
                 WrappedImage,
                 ...DOCX_INLINE_NODES,
                 CommentMark,
+                CommentAnchors,
+                DomSelectionSync,
                 Collaboration.configure({
                     document: options.yDoc,
                     field: 'prosemirror',
@@ -556,37 +591,31 @@ export function useDocumentEditor(options: UseDocumentEditorOptions): DocumentEd
 
     const commands: EditorCommands = useMemo(
         () => ({
-            toggleBold: () => tiptapEditor?.chain().focus().toggleBold().run(),
-            toggleItalic: () => tiptapEditor?.chain().focus().toggleItalic().run(),
-            toggleUnderline: () => tiptapEditor?.chain().focus().toggleUnderline().run(),
-            toggleBulletList: () => tiptapEditor?.chain().focus().toggleBulletList().run(),
-            toggleOrderedList: () => tiptapEditor?.chain().focus().toggleOrderedList().run(),
-            toggleBlockquote: () => tiptapEditor?.chain().focus().toggleBlockquote().run(),
-            toggleCode: () => tiptapEditor?.chain().focus().toggleCode().run(),
-            toggleCodeBlock: () => tiptapEditor?.chain().focus().toggleCodeBlock().run(),
+            toggleBold: () => focusedChain(tiptapEditor)?.toggleBold().run(),
+            toggleItalic: () => focusedChain(tiptapEditor)?.toggleItalic().run(),
+            toggleUnderline: () => focusedChain(tiptapEditor)?.toggleUnderline().run(),
+            toggleBulletList: () => focusedChain(tiptapEditor)?.toggleBulletList().run(),
+            toggleOrderedList: () => focusedChain(tiptapEditor)?.toggleOrderedList().run(),
+            toggleBlockquote: () => focusedChain(tiptapEditor)?.toggleBlockquote().run(),
+            toggleCode: () => focusedChain(tiptapEditor)?.toggleCode().run(),
+            toggleCodeBlock: () => focusedChain(tiptapEditor)?.toggleCodeBlock().run(),
             toggleHeading: (level: number) =>
-                tiptapEditor
-                    ?.chain()
-                    .focus()
-                    .toggleHeading({ level: level as 1 | 2 | 3 | 4 | 5 | 6 })
+                focusedChain(tiptapEditor)
+                    ?.toggleHeading({ level: level as 1 | 2 | 3 | 4 | 5 | 6 })
                     .run(),
-            setLink: (url: string) => tiptapEditor?.chain().focus().setLink({ href: url }).run(),
-            removeLink: () => tiptapEditor?.chain().focus().unsetLink().run(),
-            undo: () => tiptapEditor?.chain().focus().undo().run(),
-            redo: () => tiptapEditor?.chain().focus().redo().run(),
+            setLink: (url: string) => focusedChain(tiptapEditor)?.setLink({ href: url }).run(),
+            removeLink: () => focusedChain(tiptapEditor)?.unsetLink().run(),
+            undo: () => focusedChain(tiptapEditor)?.undo().run(),
+            redo: () => focusedChain(tiptapEditor)?.redo().run(),
             insertTable: (rows: number, cols: number) =>
-                tiptapEditor
-                    ?.chain()
-                    .focus()
-                    .insertTable({ rows, cols, withHeaderRow: true })
-                    .run(),
-            addRowBefore: () => tiptapEditor?.chain().focus().addRowBefore().run(),
-            addRowAfter: () => tiptapEditor?.chain().focus().addRowAfter().run(),
-            addColumnBefore: () => tiptapEditor?.chain().focus().addColumnBefore().run(),
-            addColumnAfter: () => tiptapEditor?.chain().focus().addColumnAfter().run(),
-            deleteRow: () => tiptapEditor?.chain().focus().deleteRow().run(),
-            deleteColumn: () => tiptapEditor?.chain().focus().deleteColumn().run(),
-            deleteTable: () => tiptapEditor?.chain().focus().deleteTable().run(),
+                focusedChain(tiptapEditor)?.insertTable({ rows, cols, withHeaderRow: true }).run(),
+            addRowBefore: () => focusedChain(tiptapEditor)?.addRowBefore().run(),
+            addRowAfter: () => focusedChain(tiptapEditor)?.addRowAfter().run(),
+            addColumnBefore: () => focusedChain(tiptapEditor)?.addColumnBefore().run(),
+            addColumnAfter: () => focusedChain(tiptapEditor)?.addColumnAfter().run(),
+            deleteRow: () => focusedChain(tiptapEditor)?.deleteRow().run(),
+            deleteColumn: () => focusedChain(tiptapEditor)?.deleteColumn().run(),
+            deleteTable: () => focusedChain(tiptapEditor)?.deleteTable().run(),
             // Merge/split: skip the .focus() that other commands use.
             // chain().focus() resets the editor's selection back to its
             // last text selection (via ProseMirror's domSerializer
@@ -598,15 +627,15 @@ export function useDocumentEditor(options: UseDocumentEditorOptions): DocumentEd
             splitCell: () => tiptapEditor?.chain().splitCell().run(),
             mergeOrSplit: () => tiptapEditor?.chain().mergeOrSplit().run(),
             insertImage: (src: string, alt?: string) =>
-                tiptapEditor?.chain().focus().setImage({ src, alt }).run(),
+                focusedChain(tiptapEditor)?.setImage({ src, alt }).run(),
             setCellBorders: (preset, border) => {
                 if (!tiptapEditor) return
-                tiptapEditor.commands.focus()
+                focusEditor(tiptapEditor)
                 applyCellBorders(tiptapEditor, { preset, border })
             },
             setCellShading: (color: string | null) => {
                 if (!tiptapEditor) return
-                tiptapEditor.commands.focus()
+                focusEditor(tiptapEditor)
                 applyCellShading(tiptapEditor, color)
             },
             cut: () => {
@@ -628,22 +657,22 @@ export function useDocumentEditor(options: UseDocumentEditorOptions): DocumentEd
                     ?.readText()
                     .then(text => {
                         if (!text) return
-                        tiptapEditor?.chain().focus().insertContent(text).run()
+                        focusedChain(tiptapEditor)?.insertContent(text).run()
                     })
                     .catch(() => undefined)
             },
-            deleteSelection: () => tiptapEditor?.chain().focus().deleteSelection().run(),
-            selectAll: () => tiptapEditor?.chain().focus().selectAll().run(),
-            setTextAlign: align => tiptapEditor?.chain().focus().setTextAlign(align).run(),
-            unsetTextAlign: () => tiptapEditor?.chain().focus().unsetTextAlign().run(),
-            indentBlock: () => tiptapEditor?.chain().focus().indentBlock().run(),
-            outdentBlock: () => tiptapEditor?.chain().focus().outdentBlock().run(),
-            toggleDropCap: () => tiptapEditor?.chain().focus().toggleDropCap().run(),
-            setFontSize: (px: number) => tiptapEditor?.chain().focus().setFontSize(`${px}px`).run(),
-            unsetFontSize: () => tiptapEditor?.chain().focus().unsetFontSize().run(),
+            deleteSelection: () => focusedChain(tiptapEditor)?.deleteSelection().run(),
+            selectAll: () => focusedChain(tiptapEditor)?.selectAll().run(),
+            setTextAlign: align => focusedChain(tiptapEditor)?.setTextAlign(align).run(),
+            unsetTextAlign: () => focusedChain(tiptapEditor)?.unsetTextAlign().run(),
+            indentBlock: () => focusedChain(tiptapEditor)?.indentBlock().run(),
+            outdentBlock: () => focusedChain(tiptapEditor)?.outdentBlock().run(),
+            toggleDropCap: () => focusedChain(tiptapEditor)?.toggleDropCap().run(),
+            setFontSize: (px: number) => focusedChain(tiptapEditor)?.setFontSize(`${px}px`).run(),
+            unsetFontSize: () => focusedChain(tiptapEditor)?.unsetFontSize().run(),
             setFontFamily: (family: string) =>
-                tiptapEditor?.chain().focus().setFontFamily(family).run(),
-            unsetFontFamily: () => tiptapEditor?.chain().focus().unsetFontFamily().run(),
+                focusedChain(tiptapEditor)?.setFontFamily(family).run(),
+            unsetFontFamily: () => focusedChain(tiptapEditor)?.unsetFontFamily().run(),
             // setTextColor / setBackgroundColor accept any CSS color
             // (hex preferred — the docx exporter rewrites runs whose
             // textStyle.backgroundColor is a 6-digit hex into <w:shd>;
@@ -651,20 +680,20 @@ export function useDocumentEditor(options: UseDocumentEditorOptions): DocumentEd
             // round-trip cleanly). Empty string clears the override.
             setTextColor: (color: string) => {
                 if (!color) {
-                    tiptapEditor?.chain().focus().unsetColor().run()
+                    focusedChain(tiptapEditor)?.unsetColor().run()
                 } else {
-                    tiptapEditor?.chain().focus().setColor(color).run()
+                    focusedChain(tiptapEditor)?.setColor(color).run()
                 }
             },
-            unsetTextColor: () => tiptapEditor?.chain().focus().unsetColor().run(),
+            unsetTextColor: () => focusedChain(tiptapEditor)?.unsetColor().run(),
             setBackgroundColor: (color: string) => {
                 if (!color) {
-                    tiptapEditor?.chain().focus().unsetBackgroundColor().run()
+                    focusedChain(tiptapEditor)?.unsetBackgroundColor().run()
                 } else {
-                    tiptapEditor?.chain().focus().setBackgroundColor(color).run()
+                    focusedChain(tiptapEditor)?.setBackgroundColor(color).run()
                 }
             },
-            unsetBackgroundColor: () => tiptapEditor?.chain().focus().unsetBackgroundColor().run(),
+            unsetBackgroundColor: () => focusedChain(tiptapEditor)?.unsetBackgroundColor().run(),
             // Imperative entry point that mirrors what ImageNodeView.web.tsx
             // does on direct user input — exists so the surface matches
             // the WebView/native variant, where the bottom sheet routes
@@ -749,31 +778,21 @@ export function useDocumentEditor(options: UseDocumentEditorOptions): DocumentEd
         return makeWebFindReplaceController(editor)
     }, [tiptapEditor])
 
-    // Host-side comment surface. Tap and removed events are emitted
-    // through small registries kept in refs (subscribers register a
-    // callback; the underlying DOM/transaction listeners fan out). The
-    // bridge object itself stays stable across re-renders so screen
-    // code can pass it to long-lived effects without retriggering them.
+    // Host-side comment surface. Taps fan out through a registry kept in
+    // a ref; the comment presence lives in a store the transaction
+    // listener fills. The bridge object itself stays stable across
+    // re-renders so screen code can pass it to long-lived effects without
+    // retriggering them.
     const tapHandlersRef = useRef(new Set<(commentId: string) => void>())
-    const removedHandlersRef = useRef(new Set<(commentIds: string[]) => void>())
-    const lastCommentIdsRef = useRef<Set<string>>(new Set())
+    const presenceRef = useRef(createCommentPresenceStore())
 
     useEffect(() => {
         if (!tiptapEditor) return
-        lastCommentIdsRef.current = snapshotCommentIds(tiptapEditor.state.doc)
+        presenceRef.current.set(commentPresence(tiptapEditor.state))
 
         function onTransaction() {
             if (!tiptapEditor) return
-            const next = snapshotCommentIds(tiptapEditor.state.doc)
-            const removed: string[] = []
-            for (const id of lastCommentIdsRef.current) {
-                if (!next.has(id)) removed.push(id)
-            }
-            lastCommentIdsRef.current = next
-            if (removed.length === 0) return
-            for (const handler of removedHandlersRef.current) {
-                handler(removed)
-            }
+            presenceRef.current.set(commentPresence(tiptapEditor.state))
         }
 
         function onDomClick(evt: Event) {
@@ -801,7 +820,7 @@ export function useDocumentEditor(options: UseDocumentEditorOptions): DocumentEd
         return createWebCommentBridge({
             tiptapEditor,
             tapHandlers: tapHandlersRef.current,
-            removedHandlers: removedHandlersRef.current,
+            presence: presenceRef.current,
         })
     }, [tiptapEditor])
 

@@ -86,6 +86,11 @@ func makeProductionFlush(app core.App, _ *Runtime) realtime.FlushFn {
 		if err != nil {
 			return fmt.Errorf("text: load drive_items %s: %w", driveItemID, err)
 		}
+		// Never write into an item the editor cannot open: the output is
+		// docx (or RTF) and would replace the item's own content.
+		if mt := item.GetString("mime_type"); !isEditableMime(mt) {
+			return fmt.Errorf("text: flush %s (%q): %w", driveItemID, mt, errNotEditable)
+		}
 
 		resolveImage := makeDriveImageResolver(app, &th.images, item)
 		docxBytes, _, err := translate.PMJSONToDocxWithResolverAndSuggestions(

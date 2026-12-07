@@ -49,14 +49,31 @@ describe('serverHelloSchema', () => {
     it('accepts a minimal payload with empty warnings', () => {
         const parsed = serverHelloSchema.parse({
             readOnly: false,
+            canComment: true,
             importWarnings: [],
         })
-        expect(parsed).toEqual({ readOnly: false, importWarnings: [] })
+        expect(parsed).toEqual({ readOnly: false, canComment: true, importWarnings: [] })
+    })
+
+    it('carries canComment for a read-only commentor', () => {
+        const parsed = serverHelloSchema.parse({
+            readOnly: true,
+            canComment: true,
+            importWarnings: [],
+        })
+        expect(parsed.readOnly).toBe(true)
+        expect(parsed.canComment).toBe(true)
+    })
+
+    it('rejects a payload missing canComment', () => {
+        const result = serverHelloSchema.safeParse({ readOnly: false, importWarnings: [] })
+        expect(result.success).toBe(false)
     })
 
     it('accepts warnings with optional detail field', () => {
         const parsed = serverHelloSchema.parse({
             readOnly: true,
+            canComment: false,
             importWarnings: [
                 { code: 'unsupported-feature' },
                 { code: 'image-inlined', detail: '120kb' },
@@ -67,13 +84,14 @@ describe('serverHelloSchema', () => {
     })
 
     it('rejects a payload missing readOnly', () => {
-        const result = serverHelloSchema.safeParse({ importWarnings: [] })
+        const result = serverHelloSchema.safeParse({ canComment: false, importWarnings: [] })
         expect(result.success).toBe(false)
     })
 
     it('rejects warnings with non-string code', () => {
         const result = serverHelloSchema.safeParse({
             readOnly: false,
+            canComment: false,
             importWarnings: [{ code: 42 }],
         })
         expect(result.success).toBe(false)
@@ -105,6 +123,7 @@ describe('typedServerHello with zod validation', () => {
             makeRoom({
                 serverHello: {
                     readOnly: true,
+                    canComment: false,
                     importWarnings: [{ code: 'comments', detail: '3 markers stripped' }],
                 },
             })
@@ -116,7 +135,7 @@ describe('typedServerHello with zod validation', () => {
 
     it('falls back to defaults and reports to captureException for garbage payloads', () => {
         const hello = typedServerHello(makeRoom({ serverHello: { totallyWrong: 'shape' } }))
-        expect(hello).toEqual({ readOnly: false, importWarnings: [] })
+        expect(hello).toEqual({ readOnly: false, canComment: false, importWarnings: [] })
         expect(captureExceptionMock).toHaveBeenCalledOnce()
         const [tag] = captureExceptionMock.mock.calls[0]
         expect(tag).toBe('useTextRoom.serverHello.parse')

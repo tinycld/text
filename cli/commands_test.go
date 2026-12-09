@@ -96,8 +96,8 @@ func TestCommentsHidesRepliesOfResolvedThreads(t *testing.T) {
 	}
 }
 
-// An archived comment is one whose anchor text was deleted from the document.
-// It is history, not an open question.
+// An archived comment is a discussion of a suggestion that was accepted or
+// rejected. It is history, not an open question.
 func TestCommentsHidesArchivedUnlessAll(t *testing.T) {
 	f := docs(t)
 	f.comments["cmtOpen"].ArchivedAt = "2026-08-02 09:00:00Z"

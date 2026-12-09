@@ -10,9 +10,9 @@ The full comment system is available on iOS and Android — threads, replies, re
 ## To add a comment
 
 1. Select the text you want to anchor the comment to. (Long-press to start the selection, then drag the handles.)
-2. Tap the **+ comment** action in the toolbar that appears above the selection.
+2. Tap the **New comment** button (a speech bubble with a plus sign) in the document toolbar.
 3. The compose modal slides up. Type the comment body. Type **@** to insert a mention — the suggestion list filters as you keep typing.
-4. Tap **Post**.
+4. Tap **Comment**.
 
 The selected text now shows the standard comment underline, and a new thread appears in the comment drawer. Adding a comment does not change the document's text, so a commentor, who cannot edit, can add comments the same way.
 
@@ -24,7 +24,7 @@ Tapping any marked text in the editor scrolls the drawer to the matching thread.
 
 ## To resolve a thread
 
-Open the thread in the drawer and tap **Resolve**. Resolved threads are hidden by default. Toggle **Show resolved** in the drawer header to see them again.
+Open the thread in the drawer and tap **Resolve**. The drawer shows **Open** threads by default. Tap the **Resolved** filter at the top of the drawer to see resolved threads again. When a thread's anchor text was deleted, an **Orphaned** filter also shows.
 
 ## Differences from desktop
 

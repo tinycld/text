@@ -146,8 +146,8 @@ func listComments(
 		hidden  int
 	)
 	for _, cm := range comments {
-		// An archived comment is one whose anchor text was deleted from the
-		// document. It is history, not an open question.
+		// An archived comment is a discussion of a suggestion that was
+		// accepted or rejected. It is history, not an open question.
 		if cm.ArchivedAt != "" && !showAll {
 			hidden++
 			continue

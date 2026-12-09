@@ -113,7 +113,8 @@ Editing features:
 - Word count badge
 - Landing panel (`No-File panel`) — when the workspace has no
   last-opened doc, the rail surfaces **New document** / **Upload
-  files** / **Recent files** / **All files**; otherwise the rail
+  files** / **Recent files** / **All files**, plus a **From
+  template…** button when the workspace has templates; otherwise the rail
   deep-links straight back to the most recent doc. Upload accepts
   `.docx` and `.rtf` only; a single upload opens straight in the
   editor, several go to drive's Recent view. Any other file (for
@@ -616,8 +617,10 @@ text/
     .github/workflows/ci.yml
 ```
 
-Go module: `tinycld.org/packages/text`. Imports `tinycld.org/core/realtime`
-through the standard go.mod replace directive the app shell installs.
+Go module: `tinycld.org/packages/text`. Imports `tinycld.org/core/realtime`.
+`server/go.mod` has no replace directives: the app shell's generator writes
+a gitignored `server/go.work` whose replace points `tinycld.org/core` at the
+local checkout.
 
 ## Command line
 

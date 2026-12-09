@@ -83,17 +83,20 @@ const roomKindText = "text-doc"
 // new in M1 + M2):
 //
 //   - Authorize: enforces drive_shares membership before the WS
-//     upgrade — same predicate as calc.
+//     upgrade — same predicate as calc. After the access check it also
+//     refuses an item the editor cannot open (requireEditableItem).
 //   - RuntimeProvider: hands out per-room server-side Y.Doc handles
 //     mounted on the package's Runtime; bootstrap reads the docx and
 //     seeds the doc before the broker's first SyncReply.
 //   - OnRoomCreate / OnDocUpdate / OnEmpty: the SaveCoordinator
 //     consumes broker events to drive debounce/ceiling/teardown
 //     persistence (Y.Doc -> docx -> drive_items.file).
-//   - OnConnect: builds the per-client MsgServerHello payload
-//     ({readOnly, importWarnings}) so the joining client can render
-//     parse warnings as a banner and render read-only. The server
-//     itself drops writes from read-only connections (WritePredicate).
+//   - OnConnect: first converts the room's legacy comment marks
+//     (convertLegacyComments), then builds the per-client
+//     MsgServerHello payload ({readOnly, canComment, importWarnings}) so
+//     the joining client can render parse warnings as a banner, render
+//     read-only, and show comments. The server itself drops writes from
+//     read-only connections (WritePredicate).
 func Register(app *pocketbase.PocketBase) {
 	// text binds no listener and mounts no protocol server; everything it
 	// wires is in registerShared, so every app that loads the package runs
@@ -286,8 +289,10 @@ func composeOnDocUpdateContent(fns ...realtime.OnDocUpdateContentFn) realtime.On
 // typedServerHello in tinycld/text/hooks/useTextRoom.ts.
 //
 //   - ReadOnly toggles the editor between read-only and editable mode.
-//     True for viewer-role users or anyone whose share role can't be
-//     resolved (fail closed); false for owner/editor.
+//     True for anyone who cannot write the document (!driveshare.CanWrite):
+//     viewer and commentor roles, and anyone whose share role can't be
+//     resolved (fail closed). An anonymous share-link visitor is read-only
+//     unless the link has the editor role. False for owner/editor.
 //   - CanComment shows the comments to the client and lets it add and
 //     reply to them: true for owner, editor and commentor. A commentor
 //     stays read-only on the document; a comment's anchor is stored on

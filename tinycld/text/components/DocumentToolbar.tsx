@@ -461,8 +461,9 @@ type RightItemsInput = Pick<
 // included. The suggestion-review button is not shown on read-only mounts:
 // `disabled` signals that via the screen's hello.readOnly wiring, and by
 // the read-only design decision (see screens/[id].tsx) we omit it entirely
-// rather than rendering it disabled. The mode menu likewise hides because
-// Viewing is the only meaningful mode. Pinned at the right edge: they are
+// rather than rendering it disabled. The mode menu shows whenever the
+// screen passes a mode store, read-only mounts included: canEdit and
+// canSuggest limit it to Viewing there. Pinned at the right edge: they are
 // the document's chrome, not formatting.
 function useRightItems({
     disabled,

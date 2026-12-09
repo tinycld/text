@@ -36,12 +36,13 @@ const noSubscription = () => () => {}
 
 // Subscribes to every text_comments row for a single document, then
 // groups the comment rows (not suggestion-discussion rows) by comment_id
-// once. Per-marker reads come off the
-// pre-built map so each <CommentMarker /> render is O(1).
+// once. Per-thread reads (getThread) come off the pre-built map, so each
+// lookup is O(1).
 //
 // Wired at the screen level so all marks share one subscription.
-// text_comments rows are scoped to a single drive_item, and PB rules
-// gate access through drive_shares_via_item.
+// text_comments rows are scoped to a single drive_item. The PB rules
+// (1796500001) let the item's creator read them, and anyone with an
+// owner, editor or commentor share on the item (@collection.drive_shares:cs).
 export function useDocumentComments(
     driveItemId: string,
     commentBridge: DocumentCommentBridge | null,

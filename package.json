@@ -1,6 +1,6 @@
 {
     "name": "@tinycld/text",
-    "version": "0.5.3",
+    "version": "0.6.0",
     "private": true,
     "type": "module",
     "description": "Plain-text and rich-text documents.",

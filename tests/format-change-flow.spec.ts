@@ -118,6 +118,12 @@ test.describe('Text — Format-change flow', () => {
             e.chain().focus().setTextSelection({ from, to }).run()
         }, phrase)
 
+        // Choosing the mode row moved focus to the "Editor mode" trigger,
+        // and Tiptap's focus() on an unfocused view runs in the next
+        // animation frame. A key pressed before that frame goes to the
+        // trigger and does nothing, so wait until the editor has focus.
+        await expect(editorRoot(page)).toBeFocused()
+
         // Toggle bold via keyboard (the menu portal is closed by now
         // and the editor has focus from the setTextSelection above).
         // The command layer reverts the user's bold toggle and stamps

@@ -119,8 +119,7 @@ export function ReviewDrawer({
     // when focus is inside the reply composer.
     const drawerIsOpenForThisDoc = isOpen && openForId === driveItemId
     useEffect(() => {
-        if (Platform.OS !== 'web') return
-        if (typeof document === 'undefined') return
+        if (Platform.OS !== 'web' || typeof document === 'undefined') return
         if (!drawerIsOpenForThisDoc) return
         const onKeyDown = (e: KeyboardEvent) => {
             if (e.key !== 'Escape') return

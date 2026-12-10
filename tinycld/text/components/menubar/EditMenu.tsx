@@ -41,8 +41,10 @@ export function EditMenu(props: MenuBarProps) {
     // because there's no editor handle there.
     const pasteAsMarkdown = () => {
         if (!tiptapEditor) return
-        if (typeof navigator === 'undefined' || !navigator.clipboard?.readText) return
-        navigator.clipboard
+        // A feature check: native has a `navigator` with no clipboard.
+        const clipboard = globalThis.navigator?.clipboard
+        if (!clipboard?.readText) return
+        clipboard
             .readText()
             .then(async text => {
                 if (!text) return

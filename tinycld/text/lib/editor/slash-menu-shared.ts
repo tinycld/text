@@ -65,7 +65,8 @@ export function toAnchoredSlashMenuRect(rect: DOMRect | null | undefined) {
         left: rect.left,
         width: rect.width,
         height: rect.height,
-        scrollX: typeof window !== 'undefined' ? window.scrollX : 0,
-        scrollY: typeof window !== 'undefined' ? window.scrollY : 0,
+        // Runs in a DOM (the WebView or the web editor); a node unit test has no window.
+        scrollX: globalThis.window?.scrollX ?? 0,
+        scrollY: globalThis.window?.scrollY ?? 0,
     }
 }

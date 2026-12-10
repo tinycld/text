@@ -20,6 +20,7 @@ import {
 import { versionHistoryHref } from '@tinycld/drive/lib/version-history-href'
 import { router } from 'expo-router'
 import { lazy, Suspense, useState } from 'react'
+import { Platform } from 'react-native'
 import type { PMNode } from '../../lib/markdown/types'
 import { sourceFileFormat, withExtension } from '../../lib/mime'
 import type { MenuBarProps } from './MenuBar'
@@ -122,7 +123,7 @@ export function FileMenu(props: MenuBarProps) {
     // moving the markdown imports into the handler keeps them off the
     // native module-init path.
     const downloadMarkdown = async () => {
-        if (typeof window === 'undefined') return
+        if (Platform.OS !== 'web' || typeof window === 'undefined') return
         const editor = props.tiptapEditor
         if (!editor) return
         try {

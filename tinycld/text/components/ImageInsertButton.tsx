@@ -90,7 +90,7 @@ export async function pickImage(): Promise<PickedImage | null> {
 }
 
 function pickImageWeb(): Promise<PickedImage | null> {
-    if (typeof document === 'undefined') return Promise.resolve(null)
+    if (Platform.OS !== 'web' || typeof document === 'undefined') return Promise.resolve(null)
     return new Promise(resolve => {
         const input = document.createElement('input')
         input.type = 'file'

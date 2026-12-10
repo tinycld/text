@@ -128,10 +128,9 @@ export function createSlashMenuBridgeRender(
                 // requestId routing would get confused. New suggestion
                 // plugins (mentions, emoji) MUST use distinct plugin
                 // keys and distinct popover kinds.
-                if (typeof window !== 'undefined') {
-                    window.addEventListener('message', onHostMessage)
-                    document.addEventListener('message', onHostMessage as EventListener)
-                }
+                // This runs in the WebView (a DOM); a node unit test has no window.
+                globalThis.window?.addEventListener('message', onHostMessage)
+                globalThis.document?.addEventListener('message', onHostMessage as EventListener)
                 deps.postToHost({
                     namespace: 'ui',
                     type: 'show-popover',
@@ -235,10 +234,8 @@ export function createSlashMenuBridgeRender(
                         payload: null,
                     })
                 }
-                if (typeof window !== 'undefined') {
-                    window.removeEventListener('message', onHostMessage)
-                    document.removeEventListener('message', onHostMessage as EventListener)
-                }
+                globalThis.window?.removeEventListener('message', onHostMessage)
+                globalThis.document?.removeEventListener('message', onHostMessage as EventListener)
                 currentRequestId = null
                 currentCommand = null
                 currentItems = []

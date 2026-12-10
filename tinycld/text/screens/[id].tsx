@@ -939,7 +939,7 @@ function FindReplaceShell() {
 // within a mounted room, so the effect runs once on mount.
 function useDevYDocWindowHook(yDoc: unknown): void {
     useEffect(() => {
-        if (typeof window === 'undefined') return
+        if (Platform.OS !== 'web' || typeof window === 'undefined') return
         ;(window as unknown as { __tinyTextDoc?: unknown }).__tinyTextDoc = yDoc
         return () => {
             const w = window as unknown as { __tinyTextDoc?: unknown }
@@ -957,7 +957,7 @@ function useDevYDocWindowHook(yDoc: unknown): void {
 // ⌘+End on macOS).
 function useDevTiptapEditorWindowHook(editor: unknown): void {
     useEffect(() => {
-        if (typeof window === 'undefined') return
+        if (Platform.OS !== 'web' || typeof window === 'undefined') return
         if (!editor) return
         ;(window as unknown as { __tinyTextEditor?: unknown }).__tinyTextEditor = editor
         return () => {

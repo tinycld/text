@@ -51,6 +51,6 @@
         "prosemirror-model": "^1.25.11",
         "prosemirror-state": "^1.4.4",
         "prosemirror-transform": "^1.12.0",
-        "prosemirror-view": "^1.41.9"
+        "prosemirror-view": "^1.44.3"
     }
 }
